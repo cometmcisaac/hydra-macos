@@ -37,13 +37,17 @@ jobs:
           # arm64 only. The Intel leg (macos-15-intel, which replaced the
           # retired macos-13 image) was dropped on 2026-11-30: it doubled
           # hosted-runner usage and build wall-clock for hardware Apple has
-          # effectively retired, while the arm64 pool is itself
-          # capacity-constrained. macos-14 (arm64) was retired on 2026-11-02;
-          # macos-15 is its arm64 successor.
+          # effectively retired.
           #
-          # A single-entry matrix rather than a plain job: `matrix.arch` still
-          # feeds the artifact name and cache keys below.
-          - os: macos-15
+          # macos-26, not macos-15: on 2026-11-30 the macos-15 arm64 hosted pool
+          # was starved for over two hours — every attempt died with zero steps
+          # executed and "The job was not acquired by Runner of type hosted even
+          # after multiple attempts". macos-26 is the other valid arm64 label.
+          # macos-14 was retired on 2026-11-02.
+          #
+          # A single-entry matrix rather than a plain job: `matrix.arch` and
+          # `matrix.os` feed the artifact name and cache keys below.
+          - os: macos-26
             arch: arm64
 
     runs-on: ${{ matrix.os }}
@@ -65,18 +69,20 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: native/hydra-native -> target
-          shared-key: native-${{ runner.os }}-${{ runner.arch }}
+          shared-key: native-${{ matrix.os }}-${{ runner.arch }}
           cache-bin: false
 
       # build-torrent-bridge.cjs keeps its vcpkg checkout and installed packages
       # under ~/.cache/hydra. Caching that directory makes repeat builds fast.
+      # Keyed on matrix.os (not runner.os, which is a constant "macOS") so a
+      # macOS 26 runner never restores artifacts built against the macOS 15 SDK.
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
           path: ~/.cache/hydra
-          key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/torrent-bridge/**/vcpkg*.json', 'native/torrent-bridge/**/triplets/**') }}
+          key: vcpkg-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('native/torrent-bridge/**/vcpkg*.json', 'native/torrent-bridge/**/triplets/**') }}
           restore-keys: |
-            vcpkg-${{ runner.os }}-${{ runner.arch }}-
+            vcpkg-${{ matrix.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         run: yarn --frozen-lockfile
