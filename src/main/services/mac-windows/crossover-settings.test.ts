@@ -12,12 +12,19 @@ import {
   readBottleEnvironmentVariable,
 } from "./crossover-settings.js";
 
+// Shaped like a real CrossOver Preview 20261111 bottle (build 27.0.0.41303):
+// Preview metadata in [Bottle], Hydra's settings alongside Preview's own
+// variables in [EnvironmentVariables].
 const SAMPLE_CONFIG = `[Bottle]
 "Custom Icon" = "/tmp/icon.png";
+"Preview" = "1";
+"Version" = "27.0.0.41303";
+"Timestamp" = "20261110T213243Z";
 
 [EnvironmentVariables]
 "CX_BOTTLE_CREATOR_APPID" = "com.codeweavers.c4.206"
 "D3DM_ENABLE_METALFX" = "0"
+"ROSETTA_ADVERTISE_AVX" = "1"
 "WINEDXVK" = "1"
 "CX_GRAPHICS_BACKEND" = "dxmt"
 "WINED3DMETAL" = "1"
@@ -25,6 +32,10 @@ const SAMPLE_CONFIG = `[Bottle]
 "DXMT_ENABLE_NVEXT" = "0"
 "D3DM_SUPPORT_DXR" = "1"
 "D3DM_MTL4" = "1"
+"LSFGM_ENV" = "1"
+"LSFGM_MULTIPLIER" = "2"
+"LSFGM_METAL" = "1"
+"LSFGM_DLL_PATH" = "/Users/user/CXPBottles/Steam-2/drive_c/Program Files (x86)/Lossless Scaling/lsfg-vk.dll"
 ;;"PROMPT" = "$p$g"
 
 [Other]
@@ -133,5 +144,45 @@ describe("applyCrossoverSettingsToConfig", () => {
     );
     assert.equal((updated.match(/"WINEMSYNC"/g) ?? []).length, 1);
     assert.equal((updated.match(/"CX_GRAPHICS_BACKEND"/g) ?? []).length, 1);
+  });
+
+  it("keeps CrossOver Preview 20261111 metadata and unrelated variables intact", () => {
+    const updated = applyCrossoverSettingsToConfig(
+      SAMPLE_CONFIG,
+      settings({
+        renderer: "d3dmetal",
+        msync: true,
+        metalFx: true,
+        dxr: false,
+        mtl4: false,
+      })
+    );
+
+    for (const line of [
+      '"Preview" = "1";',
+      '"Version" = "27.0.0.41303";',
+      '"Timestamp" = "20261110T213243Z";',
+      '"CX_BOTTLE_CREATOR_APPID" = "com.codeweavers.c4.206"',
+      '"ROSETTA_ADVERTISE_AVX" = "1"',
+      '"WINEDXVK" = "1"',
+      '"LSFGM_DLL_PATH" = "/Users/user/CXPBottles/Steam-2/drive_c/Program Files (x86)/Lossless Scaling/lsfg-vk.dll"',
+    ]) {
+      assert.ok(updated.includes(line), `missing: ${line}`);
+    }
+
+    assert.equal(
+      readBottleEnvironmentVariable(updated, "CX_GRAPHICS_BACKEND"),
+      "d3dmetal"
+    );
+    assert.equal(readBottleEnvironmentVariable(updated, "WINEMSYNC"), "1");
+    assert.equal(
+      readBottleEnvironmentVariable(updated, "D3DM_ENABLE_METALFX"),
+      "1"
+    );
+    assert.equal(
+      readBottleEnvironmentVariable(updated, "D3DM_SUPPORT_DXR"),
+      "0"
+    );
+    assert.equal(readBottleEnvironmentVariable(updated, "D3DM_MTL4"), "0");
   });
 });
