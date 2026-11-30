@@ -34,15 +34,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # arm64 only. The Intel leg (macos-15-intel, which replaced the
+          # retired macos-13 image) was dropped on 2026-11-30: it doubled
+          # hosted-runner usage and build wall-clock for hardware Apple has
+          # effectively retired, while the arm64 pool is itself
+          # capacity-constrained. macos-14 (arm64) was retired on 2026-11-02;
+          # macos-15 is its arm64 successor.
+          #
+          # A single-entry matrix rather than a plain job: `matrix.arch` still
+          # feeds the artifact name and cache keys below.
           - os: macos-15
             arch: arm64
-          # macos-13 (Intel) was retired by GitHub on 2025-12-08; macos-15-intel
-          # is the supported x86_64 label (available through August 2027).
-          # macos-14 (arm64) was retired on 2026-11-02; macos-15 is the arm64
-          # successor. Keep both legs on macOS 15 so the native Rust/CMake
-          # toolchain stays identical across arches.
-          - os: macos-15-intel
-            arch: x64
 
     runs-on: ${{ matrix.os }}
 
@@ -142,23 +144,17 @@ jobs:
           name: Hydra-macos-arm64
           path: artifacts/arm64
 
-      - name: Download x64 artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: Hydra-macos-x64
-          path: artifacts/x64
-
       - name: Stage release assets
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
           mkdir -p release
-          # electron-builder gives both architectures the same DMG filename, so
-          # disambiguate before attaching them to a single release.
+          # electron-builder writes generic names (Hydra-<version>), so stage the
+          # familiar arch-suffixed assets. The -arm64 suffix is kept even though
+          # it is now the only architecture: existing download links and the
+          # latest-mac.yml zip entry already use it.
           cp artifacts/arm64/*.dmg "release/Hydra-${VERSION}-arm64.dmg"
-          cp artifacts/x64/*.dmg "release/Hydra-${VERSION}-x64.dmg"
           cp artifacts/arm64/*.zip "release/Hydra-${VERSION}-arm64-mac.zip"
-          cp artifacts/x64/*.zip "release/Hydra-${VERSION}-mac.zip"
           ls -lh release
 
           # electron-updater fetches latest-mac.yml from the tag's download path
@@ -226,7 +222,7 @@ jobs:
           } > "${NOTES_DIR}/changelog.md"
 
           {
-            echo "macOS build of the Hydra fork (arm64 + x64). These builds are ad-hoc signed, not notarized, so Gatekeeper still needs the quarantine attribute cleared after installing:"
+            echo "macOS build of the Hydra fork (Apple Silicon / arm64). These builds are ad-hoc signed, not notarized, so Gatekeeper still needs the quarantine attribute cleared after installing:"
             echo
             echo "xattr -cr /Applications/Hydra.app"
             echo

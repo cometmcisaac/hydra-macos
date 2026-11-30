@@ -28,7 +28,8 @@ without rewriting history. See [Staying in sync with upstream](#staying-in-sync-
 
 ## Requirements
 
-- **macOS.** Apple Silicon and Intel are both supported.
+- **macOS.** Apple Silicon only — the fork ships `arm64` builds (the Intel leg
+  was dropped on 2026-11-30).
 - **Steam** for Windows-game support. Steam Play + NotProton must be able to run
   your game.
 - Optionally, **CrossOver** (release or Preview) if your game lives in a
@@ -137,10 +138,9 @@ yarn build:unpack            # -> dist/mac-<arch>/Hydra.app
 
 ### With GitHub Actions
 
-`.github/workflows/macos-build.yml` builds unsigned `arm64` and `x64` dmgs on
-pushes to `macos-native` (and on manual dispatch), uploading them as workflow
-artifacts. It never touches the upstream Windows/Linux workflows, so it stays
-merge-safe.
+`.github/workflows/macos-build.yml` builds an unsigned `arm64` dmg on `v*-macos`
+tag pushes (and on manual dispatch), uploading it as a workflow artifact. It
+never touches the upstream Windows/Linux workflows, so it stays merge-safe.
 
 The build reads the usual `MAIN_VITE_*` / `RENDERER_VITE_*` variables. Public
 production defaults are baked into the workflow; override them with repository
@@ -148,10 +148,9 @@ Actions **Variables** if you point at your own backend.
 
 ### Releases
 
-Pushing a tag matching `v*-macos` (for example `v4.1.6-macos`) builds both
-architectures and then publishes a GitHub **release** with the DMGs and zips
-attached, using the architecture-specific names (`Hydra-<version>-arm64.dmg`,
-`Hydra-<version>-x64.dmg`, and the matching zips).
+Pushing a tag matching `v*-macos` (for example `v4.1.6-macos`) builds arm64 and
+then publishes a GitHub **release** with the DMG and zip attached, as
+`Hydra-<version>-arm64.dmg` and `Hydra-<version>-arm64-mac.zip`.
 
 ```sh
 git tag v4.1.6-macos
