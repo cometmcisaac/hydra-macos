@@ -88,7 +88,12 @@ jobs:
         run: yarn --frozen-lockfile
 
       - name: Build macOS app
-        run: yarn build:mac --publish never
+        # electron-builder 26.18.x silently skips a custom `mac.sign` hook when
+        # no certificate is found and no identity is configured: sign() returns
+        # early on a null identity, so the ad-hoc fallback never runs and the
+        # DMG ships a linker-only signature that the kernel rejects at launch.
+        # Forcing the ad-hoc identity (`-`) keeps the hook on the signed path.
+        run: yarn build:mac --publish never -c.mac.identity=-
         env:
           # The renderer bundle peaks around 3 GB while bundling. GitHub's
           # standard macOS runners have 7 GB RAM, so Node derives a default

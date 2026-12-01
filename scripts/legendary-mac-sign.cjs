@@ -34,7 +34,13 @@ function createSigningOptions(options, projectDir) {
 }
 
 async function signMac(options, packager) {
-  if (!options.identity) {
+  // electron-builder only invokes a custom sign hook when it found an identity
+  // (see macPackager.sign -> findSigningIdentity). Passing `identity: "-"`
+  // (CSC_IDENTITY_AUTO_DISCOVERY=false + `-c.mac.identity=-`, or a null
+  // discovery result on older electron-builder) routes both cases here:
+  // options.identity is either undefined or the literal ad-hoc identity.
+  const isAdhoc = !options.identity || options.identity === ADHOC_IDENTITY;
+  if (isAdhoc) {
     if (packager.forceCodeSigning || options.platform === "mas") {
       throw new Error(
         "Cannot sign macOS application: no signing identity available."
