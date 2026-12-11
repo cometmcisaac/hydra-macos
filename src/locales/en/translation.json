@@ -907,6 +907,7 @@
     "crossover_setting_nvExtensions": "NVIDIA extensions (DXMT)",
     "crossover_setting_dxr": "Ray tracing (DXR)",
     "crossover_setting_mtl4": "Metal 4 (MTL4)",
+    "crossover_setting_metalHud": "Metal HUD",
     "crossover_setting_unchanged": "Leave unchanged",
     "crossover_setting_on": "On",
     "crossover_setting_off": "Off",

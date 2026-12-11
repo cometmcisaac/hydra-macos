@@ -40,7 +40,8 @@ without rewriting history. See [Staying in sync with upstream](#staying-in-sync-
 CrossOver Preview 20261111 (build `27.0.0.41303`) uses the same bottle layout:
 `[Bottle]` carries `Preview`/`Version`/`Timestamp`, and the per-game settings
 still live in `[EnvironmentVariables]` as `CX_GRAPHICS_BACKEND`, `WINEMSYNC`,
-`D3DM_ENABLE_METALFX`, `DXMT_ENABLE_NVEXT`, `D3DM_SUPPORT_DXR` and `D3DM_MTL4`.
+`D3DM_ENABLE_METALFX`, `DXMT_ENABLE_NVEXT`, `D3DM_SUPPORT_DXR`, `D3DM_MTL4` and
+`MTL_HUD_ENABLED`.
 Hydra rewrites only those keys and leaves Preview's own variables
 (`CX_BOTTLE_CREATOR_APPID`, `WINEDXVK`, `ROSETTA_ADVERTISE_AVX`, `LSFGM_*`)
 untouched, then restores the file verbatim when the game exits.

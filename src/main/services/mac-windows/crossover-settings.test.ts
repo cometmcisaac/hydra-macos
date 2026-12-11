@@ -52,13 +52,19 @@ const settings = (
 describe("getCrossoverSettingEnvValues", () => {
   it("maps only values that are set", () => {
     const entries = getCrossoverSettingEnvValues(
-      settings({ renderer: "d3dmetal", msync: true, dxr: false })
+      settings({
+        renderer: "d3dmetal",
+        msync: true,
+        dxr: false,
+        metalHud: true,
+      })
     );
 
     assert.deepEqual(entries, [
       { key: "CX_GRAPHICS_BACKEND", value: "d3dmetal" },
       { key: "WINEMSYNC", value: "1" },
       { key: "D3DM_SUPPORT_DXR", value: "0" },
+      { key: "MTL_HUD_ENABLED", value: "1" },
     ]);
   });
 
@@ -155,6 +161,7 @@ describe("applyCrossoverSettingsToConfig", () => {
         metalFx: true,
         dxr: false,
         mtl4: false,
+        metalHud: true,
       })
     );
 
@@ -184,5 +191,9 @@ describe("applyCrossoverSettingsToConfig", () => {
       "0"
     );
     assert.equal(readBottleEnvironmentVariable(updated, "D3DM_MTL4"), "0");
+    assert.equal(
+      readBottleEnvironmentVariable(updated, "MTL_HUD_ENABLED"),
+      "1"
+    );
   });
 });

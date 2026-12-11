@@ -23,6 +23,8 @@ export interface GameCrossoverSettings {
   dxr: boolean | null;
   /** D3DM_MTL4 */
   mtl4: boolean | null;
+  /** MTL_HUD_ENABLED */
+  metalHud: boolean | null;
 }
 
 export type CrossoverGraphicsBackend = "dxmt" | "d3dmetal" | "dxvk" | "wined3d";
@@ -44,6 +46,7 @@ export const CROSSOVER_SETTING_ENV_KEYS = {
   nvExtensions: "DXMT_ENABLE_NVEXT",
   dxr: "D3DM_SUPPORT_DXR",
   mtl4: "D3DM_MTL4",
+  metalHud: "MTL_HUD_ENABLED",
 } as const satisfies Record<keyof GameCrossoverSettings, string>;
 
 export type CrossoverSettingKey = keyof GameCrossoverSettings;
@@ -55,6 +58,7 @@ export const DEFAULT_GAME_CROSSOVER_SETTINGS: GameCrossoverSettings = {
   nvExtensions: null,
   dxr: null,
   mtl4: null,
+  metalHud: null,
 };
 
 export const hasAnyCrossoverSetting = (
@@ -68,7 +72,8 @@ export const hasAnyCrossoverSetting = (
     settings.metalFx !== null ||
     settings.nvExtensions !== null ||
     settings.dxr !== null ||
-    settings.mtl4 !== null
+    settings.mtl4 !== null ||
+    settings.metalHud !== null
   );
 };
 
@@ -100,6 +105,7 @@ export const normalizeGameCrossoverSettings = (
     nvExtensions: asToggle(input.nvExtensions),
     dxr: asToggle(input.dxr),
     mtl4: asToggle(input.mtl4),
+    metalHud: asToggle(input.metalHud),
   };
 };
 
@@ -110,6 +116,7 @@ export const CROSSOVER_SETTING_LABELS: Record<CrossoverSettingKey, string> = {
   nvExtensions: "NVIDIA extensions (DXMT)",
   dxr: "Ray tracing (DXR)",
   mtl4: "Metal 4 (MTL4)",
+  metalHud: "Metal HUD",
 };
 
 /**

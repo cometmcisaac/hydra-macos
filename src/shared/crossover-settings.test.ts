@@ -32,6 +32,7 @@ describe("normalizeGameCrossoverSettings", () => {
       nvExtensions: false,
       dxr: null,
       mtl4: true,
+      metalHud: false,
     });
 
     assert.deepEqual(normalized, {
@@ -41,6 +42,7 @@ describe("normalizeGameCrossoverSettings", () => {
       nvExtensions: false,
       dxr: null,
       mtl4: true,
+      metalHud: false,
     });
   });
 });
@@ -75,6 +77,13 @@ describe("hasAnyCrossoverSetting", () => {
       hasAnyCrossoverSetting({
         ...DEFAULT_GAME_CROSSOVER_SETTINGS,
         dxr: false,
+      }),
+      true
+    );
+    assert.equal(
+      hasAnyCrossoverSetting({
+        ...DEFAULT_GAME_CROSSOVER_SETTINGS,
+        metalHud: true,
       }),
       true
     );

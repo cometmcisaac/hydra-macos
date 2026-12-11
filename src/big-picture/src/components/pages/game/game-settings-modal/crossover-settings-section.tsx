@@ -25,6 +25,7 @@ const TOGGLE_KEYS: Exclude<CrossoverSettingKey, "renderer">[] = [
   "nvExtensions",
   "dxr",
   "mtl4",
+  "metalHud",
 ];
 
 const UNCHANGED = "";

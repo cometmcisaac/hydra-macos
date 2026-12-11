@@ -147,6 +147,7 @@ export const getCrossoverSettingEnvValues = (
   toggle(CROSSOVER_SETTING_ENV_KEYS.nvExtensions, settings.nvExtensions);
   toggle(CROSSOVER_SETTING_ENV_KEYS.dxr, settings.dxr);
   toggle(CROSSOVER_SETTING_ENV_KEYS.mtl4, settings.mtl4);
+  toggle(CROSSOVER_SETTING_ENV_KEYS.metalHud, settings.metalHud);
 
   return entries;
 };
