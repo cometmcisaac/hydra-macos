@@ -24,6 +24,7 @@ import {
   getEmulatorSaveProvider,
 } from "./emulator-save-provider";
 import { isEmulatorSaveRawPath } from "./emulator-provider-identity";
+import { buildRemoteSnapshotResolutionRules } from "./remote-snapshot-resolution-rules";
 import { buildCloudSaveAggregateHash } from "./snapshot-aggregate-hash";
 import { blockAmbiguousRestoreTargets } from "./restore-target-collision";
 import { filterUnsafeEmulatorRestoreTargets } from "./emulator-restore-plan";
@@ -140,6 +141,20 @@ export const resolveRestoreManifestTargets = async (
     throw new Error("cloud_save_restore_profile_unresolved");
   }
 
+  const approvedRuleInputs = [
+    ...approved.rules,
+    ...customPaths.map(customPathToCloudSaveRule),
+  ];
+  // A snapshot may contain files captured under a save pattern that the
+  // current manifest no longer lists. Resolving those files with a rule
+  // derived from the snapshot's own pattern keeps them addressable (target
+  // observation, restore, conflict detection) instead of leaving the whole
+  // snapshot permanently partial. This only affects target resolution here;
+  // local enumeration still uses current rules only.
+  const remoteResolutionRules = buildRemoteSnapshotResolutionRules(
+    manifest.files,
+    approvedRuleInputs
+  );
   const baseInput = {
     shop: pathContext.shop,
     objectId: pathContext.objectId,
@@ -150,16 +165,15 @@ export const resolveRestoreManifestTargets = async (
     executablePath: pathContext.executablePath,
     steamPath: pathContext.steamPath,
     winePrefixPath: effectiveWinePrefixPath,
-    approvedRules: [
-      ...approved.rules,
-      ...customPaths.map(customPathToCloudSaveRule),
-    ].map(({ kind, rawPath, source, preferredPath, when }) => ({
-      kind,
-      rawPath,
-      source,
-      preferredPath,
-      when,
-    })),
+    approvedRules: [...approvedRuleInputs, ...remoteResolutionRules].map(
+      ({ kind, rawPath, source, preferredPath, when }) => ({
+        kind,
+        rawPath,
+        source,
+        preferredPath,
+        when,
+      })
+    ),
     variants: manifest.variants,
   };
   const normalFiles = manifest.files.filter(

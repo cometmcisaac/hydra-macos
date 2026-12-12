@@ -173,7 +173,7 @@ describe("remote target observation reconciliation", () => {
     );
   });
 
-  it("marks overlapping identities partial without adding or mutating them", () => {
+  it("observes overlapping identities from the claimed path instead of stalling", () => {
     const result = reconcileRemoteTargetObservations(
       context(),
       variants,
@@ -182,15 +182,22 @@ describe("remote target observation reconciliation", () => {
       aggregate
     );
 
-    assert.deepEqual(result.files, [customFile]);
+    // The disk bytes at the claimed path are observed for the remote
+    // identity too, so identical bytes merge cleanly instead of leaving
+    // permanent partial coverage.
+    assert.equal(result.files.length, 2);
+    assert.equal(
+      result.files.find(
+        (file) => cloudSaveFileKey(file) === cloudSaveFileKey(nativeFile)
+      )?.hash,
+      nativeFile.hash
+    );
     assert.equal(
       result.coverage.some(
         (item) =>
-          item.variantId === nativeFile.variantId &&
-          item.outcome === "partial" &&
-          item.warningCodes.includes("remote-target-identity-overlap")
+          item.variantId === nativeFile.variantId && item.outcome === "partial"
       ),
-      true
+      false
     );
     const merge = mergeUserVariantSnapshots({
       local: result,
@@ -198,10 +205,104 @@ describe("remote target observation reconciliation", () => {
       remoteFiles: [customFile, nativeFile],
       base: anchor([customFile, nativeFile]),
     });
-    assert.equal(merge.partial, true);
+    assert.equal(merge.partial, false);
+    assert.deepEqual(merge.conflicts, []);
     assert.deepEqual(merge.restoreEntryIds, []);
     assert.deepEqual(merge.deleteLocalEntryIds, []);
     assert.deepEqual(merge.deleteRemoteEntryIds, []);
+  });
+
+  it("keeps local-only changes winning for overlapping identities", () => {
+    const localHash = hash("c");
+    const result = reconcileRemoteTargetObservations(
+      context(),
+      variants,
+      [nativeFile],
+      resolved("C:/Saves/Stray/Data.sav", localHash),
+      aggregate
+    );
+    const merge = mergeUserVariantSnapshots({
+      local: result,
+      remoteVariants: variants,
+      remoteFiles: [customFile, nativeFile],
+      base: anchor([customFile, nativeFile]),
+    });
+
+    assert.equal(merge.partial, false);
+    assert.deepEqual(merge.conflicts, []);
+    assert.equal(
+      merge.files.find(
+        (file) => cloudSaveFileKey(file) === cloudSaveFileKey(nativeFile)
+      )?.hash,
+      localHash
+    );
+  });
+
+  it("surfaces a conflict when both sides changed an overlapping identity", () => {
+    const remoteFile: RestoreManifestFile = {
+      ...nativeFile,
+      hash: hash("b"),
+      sizeBytes: 11,
+    };
+    const localHash = hash("c");
+    const resolution = resolved("C:/Saves/Stray/Data.sav", localHash);
+    const result = reconcileRemoteTargetObservations(
+      context(),
+      variants,
+      [remoteFile],
+      {
+        ...resolution,
+        actions: resolution.actions.map((action) => ({
+          ...action,
+          hash: remoteFile.hash,
+          sizeBytes: remoteFile.sizeBytes,
+        })),
+      },
+      aggregate
+    );
+
+    const first = mergeUserVariantSnapshots({
+      local: result,
+      remoteVariants: variants,
+      remoteFiles: [customFile, remoteFile],
+      base: anchor([customFile, nativeFile]),
+    });
+    assert.equal(first.partial, false);
+    assert.deepEqual(
+      first.conflicts.map((conflict) => conflict.entryId),
+      [cloudSaveFileKey(remoteFile)]
+    );
+
+    // The user keeps the choice the conflict UI offers for ordinary
+    // same-identity divergences.
+    const entryId = cloudSaveFileKey(remoteFile);
+    const keepLocal = mergeUserVariantSnapshots({
+      local: result,
+      remoteVariants: variants,
+      remoteFiles: [customFile, remoteFile],
+      base: anchor([customFile, nativeFile]),
+      resolutions: new Map([[entryId, "keep-local"]]),
+    });
+    assert.deepEqual(keepLocal.conflicts, []);
+    assert.deepEqual(keepLocal.restoreEntryIds, []);
+    assert.equal(
+      keepLocal.files.find((file) => cloudSaveFileKey(file) === entryId)?.hash,
+      localHash
+    );
+
+    const keepRemote = mergeUserVariantSnapshots({
+      local: result,
+      remoteVariants: variants,
+      remoteFiles: [customFile, remoteFile],
+      base: anchor([customFile, nativeFile]),
+      resolutions: new Map([[entryId, "keep-remote"]]),
+    });
+    assert.deepEqual(keepRemote.conflicts, []);
+    assert.deepEqual(keepRemote.restoreEntryIds, [entryId]);
+    assert.equal(
+      keepRemote.files.find((file) => cloudSaveFileKey(file) === entryId)?.hash,
+      remoteFile.hash
+    );
   });
 
   it("leaves a truly missing target absent for the normal merge policy", () => {

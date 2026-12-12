@@ -127,16 +127,17 @@ export const reconcileRemoteTargetObservations = (
     if (!remote || !variant) {
       throw new Error("Resolved Cloud Save target is missing remote metadata");
     }
+    // The resolved target may already be claimed by a local file under a
+    // different identity (for example a root save scanned by both the
+    // current manifest rule and a legacy pattern captured in the remote
+    // snapshot). The bytes observed at that path are still the truthful
+    // local state for this remote identity, so synthesize the observation
+    // instead of stamping permanent partial coverage: the merge then
+    // resolves it against the base anchor (unchanged, local-only change,
+    // remote-only change, or a genuine conflict for the user to decide).
+    // Local deletion guards shared paths, so a duplicate identity can never
+    // cause the surviving identity's file to be removed from disk.
     const canonicalPath = pathKey(target.targetPath, local);
-    const existingSource = sourceByPath.get(canonicalPath);
-    if (existingSource && cloudSaveFileKey(existingSource) !== entryId) {
-      coverage.push(
-        coverageFor(remote, "partial", false, [
-          "remote-target-identity-overlap",
-        ])
-      );
-      continue;
-    }
 
     const observed = {
       variantId: remote.variantId,
