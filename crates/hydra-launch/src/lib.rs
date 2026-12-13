@@ -759,6 +759,83 @@ pub fn launch_game(
         }
     }
 
+    // macOS: a Windows executable runs in a CrossOver bottle (the user's choice
+    // or the one containing it). A CrossOver launch goes through the app's own
+    // Wine binary, so a wedged launch queue fails loudly instead of silently.
+    // Other backends keep the default handler below.
+    #[cfg(target_os = "macos")]
+    if is_windows_executable(executable) {
+        let paths = hydra_core::steam_link::SteamPaths::detect();
+        let steam_root = paths
+            .steam
+            .as_deref()
+            .filter(|steam| steam.join("steamapps").is_dir())
+            .map(|steam| steam.to_string_lossy().into_owned());
+        let steam_prefix = steam
+            .as_ref()
+            .map(|target| target.compatibility_prefix_path.to_string_lossy().into_owned());
+        let runtime = hydra_crossover::resolve_runtime(&hydra_crossover::RuntimeInput {
+            shop,
+            object_id,
+            executable,
+            game_wine_prefix: game
+                .and_then(|game| game.get("winePrefixPath"))
+                .and_then(Value::as_str),
+            steam_path: steam_root.as_deref(),
+            steam_library_prefix: steam_prefix.as_deref(),
+        });
+        log::info!(
+            "Launching {key} on macOS: backend {:?}, prefix {:?}",
+            runtime.backend,
+            runtime.prefix
+        );
+        if let Some(prefix) = runtime.prefix.as_ref() {
+            let prefix = prefix.to_string_lossy().into_owned();
+            let _ = library_actions::update_game_record(db, &key, |game| {
+                game.insert("winePrefixPath".into(), json!(prefix));
+            });
+        }
+        if runtime.backend == hydra_crossover::Backend::CrossOver
+            && let Some(prefix) = runtime.prefix.as_ref()
+        {
+            let settings = game
+                .and_then(|game| game.get("crossoverSettings"))
+                .map(hydra_crossover::GameCrossoverSettings::from_value);
+            hydra_crossover::apply_for_launch(&key, prefix, settings.as_ref());
+            let exit_key = key.clone();
+            let hook: hydra_crossover::ExitHook = Box::new(move |status| {
+                hydra_crossover::restore_for_game(&exit_key);
+                if !status.success() {
+                    let detail = format!("CrossOver Wine exited with {status}");
+                    log::error!("[CrossOver] {detail}");
+                    launcher_status::send(&exit_key, "compatibility_layer_failed", Some(detail));
+                }
+            });
+            match hydra_crossover::launch_with_wine(executable, prefix, launch_options, Some(hook))
+            {
+                Ok(Some(pid)) => {
+                    if let Some(overlay) = overlay {
+                        overlay.started(Some(pid));
+                    }
+                    watcher::remember_launched_pid(&key, pid);
+                    return Ok(Launch::Started(Some(pid)));
+                }
+                // No CrossOver installed: open the executable instead.
+                Ok(None) => hydra_crossover::restore_for_game(&key),
+                Err(error) => {
+                    log::error!("[CrossOver] Could not start Wine: {error}");
+                    hydra_crossover::restore_for_game(&key);
+                }
+            }
+        } else if runtime.backend == hydra_crossover::Backend::SteamShortcut {
+            // Registering the game as a non-Steam shortcut for Steam Play is
+            // not ported yet; until it is, the default handler opens it.
+            log::warn!(
+                "Launching {key} without a bottle or a Steam shortcut; opening the executable"
+            );
+        }
+    }
+
     if cfg!(target_os = "linux") && is_windows_executable(executable) {
         // A Steam launch falling back runs in Steam's compatdata prefix with
         // umu's own Proton (no Proton path), without the stale-process

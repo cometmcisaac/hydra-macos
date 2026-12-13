@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 log.workspace = true
 hydra-core = { path = "../hydra-core" }
+hydra-crossover = { path = "../hydra-crossover" }
 hydra-db = { path = "../hydra-db" }
 hydra-overlay-host = { path = "../hydra-overlay-host" }
 serde.workspace = true
