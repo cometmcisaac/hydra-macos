@@ -6,12 +6,14 @@
 //! layout can be checked.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, MotionDurationExt, PaintQuad, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, millis, point,
-    prelude::*, px, svg,
+    AnyElement, App, Bounds, InteractiveElement, IntoElement, MotionDurationExt, PaintQuad,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
+    millis, point, prelude::*, px, svg,
 };
 use hydra_core::{library_actions, linux_compat};
 use hydra_db::keys;
@@ -20,6 +22,7 @@ use serde_json::{Map, Value, json};
 use crate::app::{self, tr};
 use crate::assets::icon;
 use crate::components::checkbox::checkbox;
+use crate::components::dropdown::{self, Item};
 use crate::components::selectable_text::SelectableText;
 use crate::components::tooltip::{self, Place};
 use crate::components::{ButtonTheme, button, toast};
@@ -845,40 +848,170 @@ fn set_crossover_settings(settings: hydra_crossover::GameCrossoverSettings, cx: 
     );
 }
 
-/// One tri-state CrossOver toggle as three radio rows: Leave unchanged (the
-/// bottle's own value), On, Off. `index` is the first row's radio index; the
-/// group label doubles as the rows' tooltip.
+// The CrossOver selects' trigger bounds (window coordinates), remembered
+// last frame so a click can anchor the dropdown menu under its trigger.
+#[cfg(target_os = "macos")]
+thread_local! {
+    static CX_ANCHORS: RefCell<HashMap<String, Bounds<Pixels>>> = RefCell::new(HashMap::new());
+}
+
+/// A choice-menu item with no icon: the checked slot's orb marks the current
+/// value.
+#[cfg(target_os = "macos")]
+fn cx_item(id: &'static str, label: SharedString, checked: bool) -> Item {
+    Item {
+        id,
+        label,
+        icon: None,
+        disabled: false,
+        checked,
+        count: None,
+        image: None,
+        color_icon: false,
+        danger: false,
+    }
+}
+
+/// One CrossOver setting as a dropdown: the label on the left, a trigger
+/// showing the current choice on the right; picking an item stores the
+/// choice through `on_choose`. `options` are (id, label, is-current).
+#[cfg(target_os = "macos")]
+fn crossover_select(
+    key: &'static str,
+    label: SharedString,
+    current: SharedString,
+    options: Vec<(&'static str, SharedString, bool)>,
+    on_choose: impl Fn(&'static str, &mut App) + 'static,
+) -> AnyElement {
+    let on_choose = Rc::new(on_choose);
+    let anchor_key = format!("compat-cx-{key}");
+    let click_key = anchor_key.clone();
+    let canvas_key = anchor_key.clone();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(hex(theme::BODY))
+                .child(label),
+        )
+        .child(
+            div()
+                .id(SharedString::from(anchor_key))
+                .map(crate::components::focus::keyboard_button)
+                .relative()
+                .w(px(210.))
+                .h(px(36.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme::border())
+                .bg(white(0.04))
+                .cursor_pointer()
+                .hover(|s| s.bg(white(0.07)).border_color(white(0.14)))
+                .text_size(px(theme::HINT_SIZE))
+                .on_click({
+                    let on_choose = on_choose.clone();
+                    move |_, _, cx| {
+                        let anchor =
+                            CX_ANCHORS.with(|anchors| anchors.borrow().get(&click_key).copied());
+                        let Some(anchor) = anchor else { return };
+                        let items = options
+                            .iter()
+                            .map(|(id, text, checked)| cx_item(id, text.clone(), *checked))
+                            .collect();
+                        let on_choose = on_choose.clone();
+                        dropdown::show_filter(
+                            items,
+                            anchor,
+                            move |id, _, cx| on_choose(id, cx),
+                            cx,
+                        );
+                    }
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(white(0.95))
+                        .child(current),
+                )
+                .child(
+                    svg()
+                        .path(icon("chevron-down-14"))
+                        .size(px(14.))
+                        .flex_none()
+                        .text_color(white(0.5)),
+                )
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            CX_ANCHORS.with(|anchors| {
+                                anchors.borrow_mut().insert(canvas_key.clone(), bounds);
+                            });
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                ),
+        )
+        .into_any_element()
+}
+
+/// One tri-state CrossOver toggle as a dropdown: Leave unchanged (the
+/// bottle's own value), On, Off.
 #[cfg(target_os = "macos")]
 fn crossover_toggle(
-    index: usize,
+    key: &'static str,
     label: SharedString,
     value: Option<bool>,
     settings: hydra_crossover::GameCrossoverSettings,
     apply: fn(&mut hydra_crossover::GameCrossoverSettings, Option<bool>),
 ) -> AnyElement {
-    let tip = label.clone();
-    let row = |offset: usize, option: Option<bool>, text: SharedString| {
-        let mut next = settings;
-        apply(&mut next, option);
-        radio_row(
-            index + offset,
-            text,
-            tip.clone(),
-            value == option,
-            move |cx| set_crossover_settings(next, cx),
-        )
+    let current = match value {
+        None => t("game_details.crossover_setting_unchanged"),
+        Some(true) => t("game_details.crossover_setting_on"),
+        Some(false) => t("game_details.crossover_setting_off"),
     };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(div().text_color(hex(theme::BODY)).child(label))
-        .children([
-            row(0, None, t("game_details.crossover_setting_unchanged")),
-            row(1, Some(true), t("game_details.crossover_setting_on")),
-            row(2, Some(false), t("game_details.crossover_setting_off")),
-        ])
-        .into_any_element()
+    let options = vec![
+        (
+            "unchanged",
+            t("game_details.crossover_setting_unchanged"),
+            value.is_none(),
+        ),
+        (
+            "on",
+            t("game_details.crossover_setting_on"),
+            value == Some(true),
+        ),
+        (
+            "off",
+            t("game_details.crossover_setting_off"),
+            value == Some(false),
+        ),
+    ];
+    crossover_select(key, label, current, options, move |picked, cx| {
+        let mut next = settings;
+        apply(
+            &mut next,
+            match picked {
+                "on" => Some(true),
+                "off" => Some(false),
+                _ => None,
+            },
+        );
+        set_crossover_settings(next, cx);
+    })
 }
 
 /// The tab's panel on macOS: the CrossOver bottle (the game's prefix, else
@@ -920,7 +1053,10 @@ fn crossover_panel(
     let ray_tracing = hydra_crossover::supports_ray_tracing(&cpu_model);
 
     let field_text = if prefix.is_empty() {
-        (t("game_details.no_directory_selected").into_any_element(), hex(0x757575))
+        (
+            t("game_details.no_directory_selected").into_any_element(),
+            hex(0x757575),
+        )
     } else {
         prefix_text.set_text(&prefix, cx);
         (
@@ -934,46 +1070,91 @@ fn crossover_panel(
         )
     };
 
-    // the graphics backend rows: Leave unchanged, then CrossOver's order
-    let mut backend_rows = vec![radio_row(
-        200,
+    // the graphics backend select: Leave unchanged, then CrossOver's order
+    let mut backend_options = vec![(
+        "unchanged",
         t("game_details.crossover_setting_unchanged"),
-        t("game_details.crossover_setting_renderer"),
         settings.renderer.is_none(),
-        {
-            let mut next = settings;
-            next.renderer = None;
-            move |cx| set_crossover_settings(next, cx)
-        },
     )];
-    for (offset, backend) in hydra_crossover::GraphicsBackend::ALL.iter().enumerate() {
-        let name = match backend {
-            hydra_crossover::GraphicsBackend::Dxmt => "DXMT",
-            hydra_crossover::GraphicsBackend::D3dMetal => "D3DMetal",
-            hydra_crossover::GraphicsBackend::Dxvk => "DXVK",
-            hydra_crossover::GraphicsBackend::Wined3d => "WineD3D",
+    let mut backend_current = t("game_details.crossover_setting_unchanged");
+    for backend in hydra_crossover::GraphicsBackend::ALL.iter() {
+        let (id, name) = match backend {
+            hydra_crossover::GraphicsBackend::Dxmt => ("dxmt", "DXMT"),
+            hydra_crossover::GraphicsBackend::D3dMetal => ("d3dmetal", "D3DMetal"),
+            hydra_crossover::GraphicsBackend::Dxvk => ("dxvk", "DXVK"),
+            hydra_crossover::GraphicsBackend::Wined3d => ("wined3d", "WineD3D"),
         };
-        let mut next = settings;
-        next.renderer = Some(*backend);
-        backend_rows.push(radio_row(
-            201 + offset,
+        if settings.renderer == Some(*backend) {
+            backend_current = SharedString::from(name);
+        }
+        backend_options.push((
+            id,
             SharedString::from(name),
-            t("game_details.crossover_setting_renderer"),
             settings.renderer == Some(*backend),
-            move |cx| set_crossover_settings(next, cx),
         ));
     }
 
-    let mut toggles = vec![
-        crossover_toggle(210, t("game_details.crossover_setting_msync"), settings.msync, settings, |s, v| s.msync = v),
-        crossover_toggle(213, t("game_details.crossover_setting_metalFx"), settings.metal_fx, settings, |s, v| s.metal_fx = v),
-        crossover_toggle(216, t("game_details.crossover_setting_nvExtensions"), settings.nv_extensions, settings, |s, v| s.nv_extensions = v),
-    ];
+    let mut selects = vec![crossover_select(
+        "renderer",
+        t("game_details.crossover_setting_renderer"),
+        backend_current,
+        backend_options,
+        move |picked, cx| {
+            let mut next = settings;
+            next.renderer = match picked {
+                "dxmt" => Some(hydra_crossover::GraphicsBackend::Dxmt),
+                "d3dmetal" => Some(hydra_crossover::GraphicsBackend::D3dMetal),
+                "dxvk" => Some(hydra_crossover::GraphicsBackend::Dxvk),
+                "wined3d" => Some(hydra_crossover::GraphicsBackend::Wined3d),
+                _ => None,
+            };
+            set_crossover_settings(next, cx);
+        },
+    )];
+    selects.push(crossover_toggle(
+        "msync",
+        t("game_details.crossover_setting_msync"),
+        settings.msync,
+        settings,
+        |s, v| s.msync = v,
+    ));
+    selects.push(crossover_toggle(
+        "metalFx",
+        t("game_details.crossover_setting_metalFx"),
+        settings.metal_fx,
+        settings,
+        |s, v| s.metal_fx = v,
+    ));
+    selects.push(crossover_toggle(
+        "nvExtensions",
+        t("game_details.crossover_setting_nvExtensions"),
+        settings.nv_extensions,
+        settings,
+        |s, v| s.nv_extensions = v,
+    ));
     if ray_tracing {
-        toggles.push(crossover_toggle(219, t("game_details.crossover_setting_dxr"), settings.dxr, settings, |s, v| s.dxr = v));
+        selects.push(crossover_toggle(
+            "dxr",
+            t("game_details.crossover_setting_dxr"),
+            settings.dxr,
+            settings,
+            |s, v| s.dxr = v,
+        ));
     }
-    toggles.push(crossover_toggle(222, t("game_details.crossover_setting_mtl4"), settings.mtl4, settings, |s, v| s.mtl4 = v));
-    toggles.push(crossover_toggle(225, t("game_details.crossover_setting_metalHud"), settings.metal_hud, settings, |s, v| s.metal_hud = v));
+    selects.push(crossover_toggle(
+        "mtl4",
+        t("game_details.crossover_setting_mtl4"),
+        settings.mtl4,
+        settings,
+        |s, v| s.mtl4 = v,
+    ));
+    selects.push(crossover_toggle(
+        "metalHud",
+        t("game_details.crossover_setting_metalHud"),
+        settings.metal_hud,
+        settings,
+        |s, v| s.metal_hud = v,
+    ));
 
     div()
         .flex()
@@ -1055,19 +1236,7 @@ fn crossover_panel(
                     t("game_details.crossover_settings"),
                     Some(t("game_details.crossover_settings_description")),
                 ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .text_color(hex(theme::BODY))
-                                .child(t("game_details.crossover_setting_renderer")),
-                        )
-                        .children(backend_rows),
-                )
-                .children(toggles),
+                .child(div().flex().flex_col().gap(px(12.)).children(selects)),
         )
         .into_any_element()
 }

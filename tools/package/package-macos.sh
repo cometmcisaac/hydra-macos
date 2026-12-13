@@ -39,6 +39,17 @@ VERSION=$(tr -d '[:space:]' < "$REPO/VERSION")
 APP_NAME="${HYDRA_MACOS_APP_NAME:-Hydra}"
 BUNDLE_ID="${HYDRA_MACOS_BUNDLE_ID:-gg.hydralauncher.hydra}"
 
+# The API, auth and checkout URLs are baked in at build time (hydra-core's
+# build script reads them from the environment or a .env). Upstream's CI
+# supplies them from repository variables; a build without them ships an
+# empty base URL and every API request fails with a reqwest "builder
+# error" (achievements sync, leaderboards, cloud saves, ...). The
+# production hosts are public config, not secrets, so default them here;
+# any preset value (CI vars included) still wins.
+export MAIN_VITE_API_URL="${MAIN_VITE_API_URL:-https://api.hydralauncher.gg}"
+export MAIN_VITE_AUTH_URL="${MAIN_VITE_AUTH_URL:-https://auth.hydralauncher.gg}"
+export MAIN_VITE_CHECKOUT_URL="${MAIN_VITE_CHECKOUT_URL:-https://checkout.hydralauncher.gg}"
+
 if [ "$SKIP_BUILD" -eq 0 ]; then
   if [ "$PROFILE" = "release" ]; then
     cargo build --release --locked -p hydra-gpui --manifest-path "$REPO/Cargo.toml"
