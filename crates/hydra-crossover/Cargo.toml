@@ -1,0 +1,11 @@
+[package]
+name = "hydra-crossover"
+description = "CrossOver bottles and Wine launches on macOS"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+log.workspace = true
+serde_json.workspace = true
