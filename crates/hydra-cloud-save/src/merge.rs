@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::error::{fail, Result};
+use crate::error::{Result, fail};
 use crate::model::{
     ConflictResolution, Coverage, FileIdentity, SnapshotFile, SnapshotVariant, SyncAnchor,
 };
@@ -593,7 +593,19 @@ pub fn reconcile_remote_target_observations(
         };
         let path_key = observation_path_key(target.target_path, local);
         if let Some(existing) = source_by_path.get(&path_key) {
-            if existing != &entry_id {
+            // Two rule spellings of one logical file (e.g. a folder's
+            // `**/*.sav` and `/*.sav` patterns within one variant) resolve to
+            // a path a local file already claims, under the same variant and
+            // relative path: the observed target is that file under the
+            // remote entry's identity, not an overlap.
+            let same_logical_file = out
+                .files
+                .iter()
+                .find(|f| &f.file_key() == existing)
+                .is_some_and(|f| {
+                    f.variant_id == remote.variant_id && f.relative_path == remote.relative_path
+                });
+            if existing != &entry_id && !same_logical_file {
                 out.coverage.push(observation_coverage(
                     remote,
                     "partial",

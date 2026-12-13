@@ -8,7 +8,7 @@ use crate::context::{self, GameContext};
 use crate::ctx::Ctx;
 use crate::custom_path;
 use crate::custom_path_store;
-use crate::error::{fail, Result};
+use crate::error::{Result, fail};
 use crate::merge::{self, Direction, MergeInput, MergeResult, ObservedTarget};
 use crate::model::{
     CloudSaveState, CustomPathBindings, FileIdentity, GameId, RemoteSnapshotSummary,
@@ -322,7 +322,9 @@ pub fn analyze(
                     )?;
                 }
                 Err(error) if restore_plan::is_unavailable_environment(&error) => {
-                    log::warn!("[Cloud Save] Skipping remote target observation without a usable restore environment ({error})");
+                    log::warn!(
+                        "[Cloud Save] Skipping remote target observation without a usable restore environment ({error})"
+                    );
                 }
                 Err(error) => return Err(error),
             }
@@ -369,6 +371,33 @@ pub fn analyze(
         Some(_) if merge.partial => CloudSaveState::Partial,
         Some(_) => CloudSaveState::Synced,
     };
+    if state == CloudSaveState::Partial {
+        let mut codes: Vec<&str> = local
+            .coverage
+            .iter()
+            .filter(|c| c.outcome == "partial")
+            .flat_map(|c| c.warning_codes.iter().map(String::as_str))
+            .collect();
+        codes.sort();
+        codes.dedup();
+        log::warn!(
+            "[Cloud Save] Partial state for {}:{} unresolved={} partial_coverage={} codes={:?} local_files={} remote_files={} anchor={} restore={} delete_local={}",
+            game.shop,
+            game.object_id,
+            merge.unresolved_remote_entry_ids.len(),
+            local
+                .coverage
+                .iter()
+                .filter(|c| c.outcome == "partial")
+                .count(),
+            codes,
+            local.files.len(),
+            manifest.as_ref().map_or(0, |m| m.files.len()),
+            anchor.is_some(),
+            merge.restore_entry_ids.len(),
+            merge.delete_local_entry_ids.len(),
+        );
+    }
     let mut owned: Vec<String> = installation_owned.into_iter().collect();
     owned.sort();
     let mut preserve_cloud_only: Vec<String> = preserve_cloud_only.into_iter().collect();
