@@ -57,11 +57,15 @@ pub struct Overrides {
     pub prefix_generation_override: Option<PrefixGenerationOverride>,
 }
 
-type PrefixResolver = Box<dyn Fn(Option<&Value>, &str) -> Option<String> + Send + Sync>;
+/// The prefix of a game without its own (the per-game default prefix): the
+/// app registers it (hydra-launch knows the prefix folders; on macOS it
+/// resolves the CrossOver bottle or Steam Play prefix). Called with the
+/// game's shop, object id, executable and record.
+type PrefixResolver =
+    Box<dyn Fn(&str, &str, Option<&str>, Option<&Value>) -> Option<String> + Send + Sync>;
 static DEFAULT_PREFIX: std::sync::OnceLock<PrefixResolver> = std::sync::OnceLock::new();
 
-/// The prefix of a game without its own (the per-game default prefix): the
-/// app registers it (hydra-launch knows the prefix folders).
+/// Registers the resolver behind [`set_default_prefix_resolver`].
 pub fn set_default_prefix_resolver(resolver: PrefixResolver) {
     let _ = DEFAULT_PREFIX.set(resolver);
 }
@@ -122,6 +126,19 @@ pub fn game_context(
             .and_then(|o| o.executable_path.clone())
             .or_else(|| game_str(game.as_ref(), "executablePath").map(str::to_string))
     };
+    // A Windows executable on macOS runs through Wine, so its saves live in a
+    // prefix exactly as on Linux, and the identity must match what Linux
+    // computes for the same setup (the fork does the same).
+    let platform = if emulator_kind.is_none()
+        && platform == "mac"
+        && executable_path
+            .as_deref()
+            .is_some_and(|p| p.to_lowercase().ends_with(".exe"))
+    {
+        "linux"
+    } else {
+        platform
+    };
     let uses_windows_compatibility = emulator_kind.is_none()
         && platform == "linux"
         && executable_path
@@ -144,9 +161,14 @@ pub fn game_context(
                 .filter(|p| !p.is_empty())
                 .map(str::to_string)
                 .or_else(|| {
-                    DEFAULT_PREFIX
-                        .get()
-                        .and_then(|resolve| resolve(game.as_ref(), &game_id.object_id))
+                    DEFAULT_PREFIX.get().and_then(|resolve| {
+                        resolve(
+                            shop,
+                            &game_id.object_id,
+                            executable_path.as_deref(),
+                            game.as_ref(),
+                        )
+                    })
                 }),
         }
     } else {

@@ -46,29 +46,37 @@ pub fn init() {
                 .unwrap_or_else(|| crate::game::default_downloads_path().into())
         }),
     );
-    // a Windows game's default Wine prefix on Linux. It runs on the
-    // overview's worker thread: the database handle is captured (app::db()
-    // is the UI thread's and panicked there, leaving the cloud saves modal
-    // on its skeleton)
+    // a Windows game's default Wine prefix: on Linux the per-game folder, on
+    // macOS the CrossOver bottle or Steam Play prefix its executable resolves
+    // to. It runs on the overview's worker thread: the database handle is
+    // captured (app::db() is the UI thread's and panicked there, leaving the
+    // cloud saves modal on its skeleton)
     let db = core.db.clone();
-    hydra_cloud_save::context::set_default_prefix_resolver(Box::new(move |_game, object_id| {
-        let prefs: Option<Value> = db.get(hydra_db::keys::USER_PREFERENCES);
-        let roots = hydra_launch::wine::Roots::current()?;
-        let prefix = hydra_launch::wine::effective_prefix(
-            &roots,
-            prefs.as_ref().and_then(Value::as_object),
-            None,
-            Some(object_id),
-        )?;
-        Some(
-            hydra_launch::wine::resolve_prefix_path(
-                &prefix.to_string_lossy(),
-                &hydra_launch::wine::home(),
+    hydra_cloud_save::context::set_default_prefix_resolver(Box::new(
+        move |shop, object_id, executable, game| {
+            #[cfg(target_os = "macos")]
+            if let Some(executable) = executable.filter(|path| path.to_lowercase().ends_with(".exe"))
+            {
+                return macos_prefix(shop, object_id, executable, game);
+            }
+            let prefs: Option<Value> = db.get(hydra_db::keys::USER_PREFERENCES);
+            let roots = hydra_launch::wine::Roots::current()?;
+            let prefix = hydra_launch::wine::effective_prefix(
+                &roots,
+                prefs.as_ref().and_then(Value::as_object),
+                None,
+                Some(object_id),
+            )?;
+            Some(
+                hydra_launch::wine::resolve_prefix_path(
+                    &prefix.to_string_lossy(),
+                    &hydra_launch::wine::home(),
+                )
+                .to_string_lossy()
+                .into_owned(),
             )
-            .to_string_lossy()
-            .into_owned(),
-        )
-    }));
+        },
+    ));
     // a managed Epic install's owner/artifact prefix
     hydra_cloud_save::context::set_managed_epic_prefix_resolver(Box::new(|game| {
         let invalid = || "compatibility-prefix-invalid".to_string();
@@ -86,6 +94,16 @@ pub fn init() {
             .map_err(|error| error.0)
     }));
     hydra_launch::watcher::add_lifecycle_hook(on_lifecycle);
+    // On macOS the launch applies the game's CrossOver settings to its bottle
+    // and the Wine exit hook restores them; this is the same restore through
+    // the process watcher, for launches that end without that hook (and a
+    // no-op when it already ran).
+    #[cfg(target_os = "macos")]
+    hydra_launch::watcher::add_lifecycle_hook(|event, key, _game| {
+        if event == Lifecycle::Closed {
+            hydra_crossover::restore_for_game(key);
+        }
+    });
 }
 
 /// The game is running: a watched session, an emulator or recompilation
@@ -97,6 +115,83 @@ pub fn is_game_running(game: &GameId) -> bool {
         || hydra_cloud_save::recompilation::parse_cloud_save_object_id(&game.shop, &game.object_id)
             .and_then(|(id, slug)| hydra_emulators::recompilation::Ref::parse(&id, &slug))
             .is_some_and(|port| hydra_emulators::recompilation::is_running(&port))
+}
+
+/// The Wine prefix a Windows game uses on macOS: its CrossOver bottle, or
+/// Steam Play's compatdata prefix — the same decision the launch makes
+/// ([`hydra_crossover::resolve_runtime`]), so cloud saves follow the game.
+/// The game's own `winePrefixPath` is deliberately not consulted here (the
+/// caller has already tried it); a Steam install's compatdata prefix is
+/// verified through the Steam libraries, as at launch.
+#[cfg(target_os = "macos")]
+pub(crate) fn macos_prefix(
+    shop: &str,
+    object_id: &str,
+    executable: &str,
+    game: Option<&Value>,
+) -> Option<String> {
+    let paths = hydra_core::steam_link::SteamPaths::detect();
+    let steam_root = paths
+        .steam
+        .as_deref()
+        .filter(|steam| steam.join("steamapps").is_dir())
+        .map(|steam| steam.to_string_lossy().into_owned());
+    let steam_prefix = (shop == "steam").then(|| {
+        let launch_options = game
+            .and_then(Value::as_object)
+            .and_then(|game| game.get("launchOptions"))
+            .and_then(Value::as_str);
+        hydra_launch::steam_protocol::resolve(
+            object_id,
+            executable,
+            launch_options,
+            &paths.libraries,
+        )
+        .map(|target| target.compatibility_prefix_path.to_string_lossy().into_owned())
+    });
+    let steam_prefix = steam_prefix.flatten();
+    let runtime = hydra_crossover::resolve_runtime(&hydra_crossover::RuntimeInput {
+        shop,
+        object_id,
+        executable,
+        game_wine_prefix: None,
+        steam_path: steam_root.as_deref(),
+        steam_library_prefix: steam_prefix.as_deref(),
+    });
+    log::info!(
+        "[Cloud Save] Resolved macOS Windows runtime for {shop}:{object_id}: {:?} {:?}",
+        runtime.backend,
+        runtime.prefix
+    );
+    runtime.prefix.map(|prefix| {
+        hydra_launch::wine::resolve_prefix_path(
+            &prefix.to_string_lossy(),
+            &hydra_launch::wine::home(),
+        )
+        .to_string_lossy()
+        .into_owned()
+    })
+}
+
+/// The cloud save half of a launch's macOS compatibility setup: a Windows
+/// executable's bottle or Steam Play prefix, used as CrossOver/Steam left it
+/// (Hydra never creates it), ready for a restore only once it has a user
+/// profile.
+#[cfg(target_os = "macos")]
+fn prepare_macos_compatibility(ctx: &Ctx, id: &GameId, executable: &str) -> PreparedPrefix {
+    if !executable.to_lowercase().ends_with(".exe") || !automatic::can_run(ctx, id) {
+        return PreparedPrefix::default();
+    }
+    let game = ctx.game(id);
+    match macos_prefix(&id.shop, &id.object_id, executable, game.as_ref()) {
+        Some(prefix) => hydra_cloud_save::launch::prepare_steam_prefix(&prefix),
+        None => PreparedPrefix {
+            wine_prefix_path: None,
+            ready_for_restore: false,
+            safe_for_upload: false,
+            generation_override: None,
+        },
+    }
 }
 
 /// The cloud save half of a launch's Linux compatibility setup: a Windows
@@ -243,6 +338,13 @@ pub fn gate_launch(
     let mut launch = Some(launch);
     let gated = hydra_cloud_save::sync::run_with_launch_gate(&id, || {
         let prepared = prepare_linux_compatibility(&ctx, &id, executable_path);
+        // On macOS the prefix comes from CrossOver/Steam Play instead; the
+        // Linux preparation above is a no-op there (`cfg!(linux)` is false).
+        #[cfg(target_os = "macos")]
+        let prepared = {
+            let _ = &prepared;
+            prepare_macos_compatibility(&ctx, &id, executable_path)
+        };
         match hydra_cloud_save::launch::before_launch_prepared(
             &ctx,
             &id,

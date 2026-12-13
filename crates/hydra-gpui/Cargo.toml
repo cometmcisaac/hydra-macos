@@ -41,6 +41,8 @@ pulldown-cmark.workspace = true
 # parsing the recompilation README's HTML to sanitize it
 tl = "0.7"
 hydra-launch = { path = "../hydra-launch" }
+# CrossOver bottles and Steam Play prefixes for Windows games on macOS
+hydra-crossover = { path = "../hydra-crossover" }
 hydra-emulators = { path = "../hydra-emulators" }
 hydra-cloud-save = { path = "../hydra-cloud-save" }
 hydra-save-stats = { path = "../hydra-save-stats" }
@@ -54,6 +56,8 @@ hydra-capture = { path = "../hydra-capture" }
 # the auto-updater: feed, verified download, install
 hydra-update = { path = "../hydra-update" }
 uuid = { version = "1", features = ["v4"] }
+# the macOS shortcut bundle identifier (game_shortcuts.rs)
+sha1 = "0.11"
 
 image.workspace = true
 reqwest.workspace = true
