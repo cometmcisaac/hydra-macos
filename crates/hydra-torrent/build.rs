@@ -6,6 +6,7 @@ fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let prebuilt = manifest.join("bridge/prebuilt");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let (lib_dir, shared) = match target_os.as_str() {
         "windows" => (
             prebuilt.join("x64-windows-static/lib"),
@@ -15,6 +16,20 @@ fn main() {
             prebuilt.join("x64-linux/lib"),
             prebuilt.join("x64-linux/lib/libhydra_torrent_bridge.so"),
         ),
+        // prebuilt.ps1 names macOS bundles "<arch>-osx" (vcpkg's triplet);
+        // its arch names are Rust's except for Apple's arm64 (aarch64 here).
+        "macos" => {
+            let arch = if target_arch == "aarch64" {
+                "arm64".to_string()
+            } else {
+                target_arch.clone()
+            };
+            let bundle = prebuilt.join(format!("{arch}-osx"));
+            (
+                bundle.join("lib"),
+                bundle.join("lib/libhydra_torrent_bridge.dylib"),
+            )
+        }
         other => panic!("no prebuilt torrent bridge for {other}"),
     };
     println!("cargo:rustc-link-search=native={}", lib_dir.display());

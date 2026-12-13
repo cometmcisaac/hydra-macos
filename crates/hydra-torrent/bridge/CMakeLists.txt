@@ -14,7 +14,11 @@ set_target_properties(hydra_torrent_bridge PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES
   BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
 if(APPLE)
-  set_target_properties(hydra_torrent_bridge PROPERTIES INSTALL_RPATH "@loader_path")
+  set_target_properties(hydra_torrent_bridge PROPERTIES
+    INSTALL_RPATH "@loader_path"
+    # The dylib is shipped next to the binary, so let every linker find it
+    # through @loader_path instead of needing an rpath on each executable.
+    INSTALL_NAME_DIR "@loader_path")
 elseif(UNIX)
   target_link_options(hydra_torrent_bridge PRIVATE "LINKER:--exclude-libs,ALL")
 endif()
@@ -27,6 +31,8 @@ if(HYDRA_TORRENT_SANITIZE)
 endif()
 if(BUILD_TESTING)
   add_executable(torrent_bridge_test bridge_test.cpp)
+  # The library's feature is PRIVATE and Apple clang defaults to gnu++98.
+  target_compile_features(torrent_bridge_test PRIVATE cxx_std_17)
   target_link_libraries(torrent_bridge_test PRIVATE hydra_torrent_bridge)
   if(HYDRA_TORRENT_SANITIZE)
     target_compile_options(torrent_bridge_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
