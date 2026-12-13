@@ -2,7 +2,8 @@
 //! `hydralauncher://run?shop=…&objectId=…` with this executable, with the
 //! game's icon converted to `.ico` under `<userData>/Assets`. Windows gets a
 //! `.lnk` (WScript.Shell) and falls back to an `.url` internet shortcut;
-//! Linux gets a `.desktop` launcher.
+//! Linux gets a `.desktop` launcher; macOS gets a real `.app` bundle whose
+//! launcher script re-opens Hydra with the deep link.
 //!
 //! Also the shortcuts made when a download's executable is found: the
 //! desktop and (Windows) Start Menu shortcuts, unless "create shortcuts" is
@@ -164,7 +165,7 @@ pub fn create(
 
 /// One shortcut in `output` that runs `executable <deep link>`: a `.lnk`
 /// (else an `.url` internet shortcut) on Windows, a `.desktop` launcher on
-/// Linux.
+/// Linux, a `.app` bundle on macOS.
 fn write_shortcut(
     output: &Path,
     name: &str,
@@ -208,8 +209,184 @@ fn write_shortcut(
         return Ok(file);
     }
 
-    // TODO(shortcuts): macOS.
+    // macOS: a real `.app` bundle whose launcher re-opens Hydra with the deep
+    // link, so the game launches exactly like pressing Play (CrossOver bottle
+    // included).
+    if cfg!(target_os = "macos") {
+        let bundle = output.join(format!("{}.app", sanitize_shortcut_app_name(name)));
+        return create_mac_app_shortcut(&bundle, icon, executable, &[deep_link]);
+    }
+
     Err(())
+}
+
+/// A bundle folder name from a game title: no separators, control characters
+/// or doubled whitespace; never empty.
+fn sanitize_shortcut_app_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':') { ' ' } else { c })
+        .filter(|c| !c.is_control())
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        "Hydra Game".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn quote_shell_argument(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn escape_plist(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn mac_info_plist(bundle_name: &str, bundle_id: &str, executable_name: &str, has_icon: bool) -> String {
+    let mut plist = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n<dict>\n",
+    );
+    let mut entry = |plist: &mut String, key: &str, value: &str| {
+        plist.push_str(&format!("  <key>{key}</key>\n  <string>{}</string>\n", escape_plist(value)));
+    };
+    entry(&mut plist, "CFBundleDevelopmentRegion", "en");
+    entry(&mut plist, "CFBundleExecutable", executable_name);
+    entry(&mut plist, "CFBundleIdentifier", bundle_id);
+    entry(&mut plist, "CFBundleInfoDictionaryVersion", "6.0");
+    entry(&mut plist, "CFBundleName", bundle_name);
+    entry(&mut plist, "CFBundleDisplayName", bundle_name);
+    entry(&mut plist, "CFBundlePackageType", "APPL");
+    entry(&mut plist, "CFBundleShortVersionString", "1.0");
+    entry(&mut plist, "CFBundleVersion", "1");
+    entry(&mut plist, "LSMinimumSystemVersion", "10.13");
+    plist.push_str("  <key>NSHighResolutionCapable</key>\n  <true/>\n");
+    if has_icon {
+        plist.push_str("  <key>CFBundleIconFile</key>\n  <string>appicon</string>\n");
+    }
+    plist.push_str("</dict>\n</plist>\n");
+    plist
+}
+
+/// `gg.hydralauncher.shortcut.<12 hex of sha1(name \0)>`, as the Electron
+/// fork computes it, so a recreated bundle keeps its identifier.
+fn mac_bundle_identifier(bundle_name: &str) -> String {
+    use sha1::{Digest, Sha1};
+    let mut hasher = Sha1::new();
+    hasher.update(bundle_name.as_bytes());
+    hasher.update([0]);
+    let hash: String = hasher
+        .finalize()
+        .iter()
+        .take(6)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("gg.hydralauncher.shortcut.{hash}")
+}
+
+/// Best-effort `.icns` via `sips` (which reads the PNG/ICO assets Hydra
+/// downloads); an `.icns` source is copied as is.
+fn write_bundle_icon(source: Option<&Path>, destination: &Path) -> bool {
+    let Some(source) = source.filter(|path| path.exists()) else {
+        return false;
+    };
+    if source
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("icns"))
+    {
+        return std::fs::copy(source, destination).is_ok();
+    }
+    let temporary_png = destination.with_extension("icns.tmp.png");
+    let png_ok = hydra_core::process::command("sips")
+        .args(["-s", "format", "png"])
+        .arg(source)
+        .args(["--out"])
+        .arg(&temporary_png)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+        && temporary_png.exists();
+    let icns_ok = png_ok
+        && hydra_core::process::command("sips")
+            .args(["-s", "format", "icns"])
+            .arg(&temporary_png)
+            .args(["--out"])
+            .arg(destination)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+        && destination.exists();
+    let _ = std::fs::remove_file(&temporary_png);
+    icns_ok
+}
+
+/// Creates (recreating) the `.app` bundle at `bundle`: a launcher script
+/// that execs `executable` with `arguments`, an Info.plist, and the icon
+/// when one converts. Only a `.app` path is ever removed.
+fn create_mac_app_shortcut(
+    bundle: &Path,
+    icon: Option<&Path>,
+    executable: &Path,
+    arguments: &[&str],
+) -> Result<PathBuf, ()> {
+    if bundle.extension().is_none_or(|ext| ext != "app") {
+        return Err(());
+    }
+    let app_name = bundle
+        .file_stem()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let contents = bundle.join("Contents");
+    let macos = contents.join("MacOS");
+    let resources = contents.join("Resources");
+    if let Some(parent) = bundle.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| ())?;
+    }
+    if bundle.exists() {
+        std::fs::remove_dir_all(bundle).map_err(|_| ())?;
+    }
+    std::fs::create_dir_all(&macos).map_err(|_| ())?;
+    std::fs::create_dir_all(&resources).map_err(|_| ())?;
+
+    let launcher = macos.join(&app_name);
+    let mut script = String::from("#!/bin/sh\nexec ");
+    script.push_str(&quote_shell_argument(&executable.to_string_lossy()));
+    for argument in arguments {
+        script.push(' ');
+        script.push_str(&quote_shell_argument(argument));
+    }
+    script.push('\n');
+    std::fs::write(&launcher, script).map_err(|_| ())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755))
+            .map_err(|_| ())?;
+    }
+
+    let icns = resources.join("appicon.icns");
+    let has_icon = write_bundle_icon(icon, &icns);
+    if !has_icon {
+        let _ = std::fs::remove_file(&icns);
+    }
+    let plist = mac_info_plist(
+        &app_name,
+        &mac_bundle_identifier(&app_name),
+        &app_name,
+        has_icon,
+    );
+    std::fs::write(contents.join("Info.plist"), plist).map_err(|_| ())?;
+    Ok(bundle.to_path_buf())
 }
 
 /// The shortcuts of a game whose executable was just found: the desktop,
@@ -549,4 +726,79 @@ pub fn create_all_with_toast(
             on_done(cx);
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_names_are_sanitized() {
+        assert_eq!(sanitize_shortcut_app_name("Hollow Knight"), "Hollow Knight");
+        assert_eq!(sanitize_shortcut_app_name("A/B\\C:D"), "A B C D");
+        assert_eq!(sanitize_shortcut_app_name("bad\0name"), "badname");
+        assert_eq!(sanitize_shortcut_app_name("  a   b  "), "a b");
+        assert_eq!(sanitize_shortcut_app_name("///"), "Hydra Game");
+    }
+
+    #[test]
+    fn launcher_script_quotes_arguments() {
+        assert_eq!(quote_shell_argument("it's"), "'it'\\''s'");
+        let plist = mac_info_plist("Tom & \"Jerry\" <3", "id", "launcher", false);
+        assert!(plist.contains("Tom &amp; &quot;Jerry&quot; &lt;3"));
+        assert!(!plist.contains("CFBundleIconFile"));
+        assert!(mac_info_plist("G", "id", "G", true).contains("CFBundleIconFile"));
+    }
+
+    #[test]
+    fn bundle_identifier_is_stable() {
+        assert_eq!(mac_bundle_identifier("Game"), mac_bundle_identifier("Game"));
+        assert_ne!(mac_bundle_identifier("Game"), mac_bundle_identifier("Other"));
+        assert!(mac_bundle_identifier("Game").starts_with("gg.hydralauncher.shortcut."));
+    }
+
+    #[test]
+    fn creates_an_app_bundle() {
+        let root = std::env::temp_dir().join(format!(
+            "hydra-shortcut-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let bundle = root.join("Hollow Knight.app");
+        let icon = root.join("icon.icns");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&icon, "not-a-real-icns").unwrap();
+
+        let made = create_mac_app_shortcut(
+            &bundle,
+            Some(&icon),
+            Path::new("/Applications/Hydra.app/Contents/MacOS/Hydra"),
+            &["hydralauncher://run?shop=steam&objectId=42"],
+        )
+        .expect("bundle created");
+        assert_eq!(made, bundle);
+
+        let launcher = bundle.join("Contents/MacOS/Hollow Knight");
+        let script = std::fs::read_to_string(&launcher).unwrap();
+        assert!(script.starts_with("#!/bin/sh\nexec "));
+        assert!(script.contains("hydralauncher://run?shop=steam&objectId=42"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&launcher).unwrap().permissions().mode();
+            assert_ne!(mode & 0o111, 0);
+        }
+        let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("CFBundleIconFile"));
+        assert_eq!(
+            std::fs::read_to_string(bundle.join("Contents/Resources/appicon.icns")).unwrap(),
+            "not-a-real-icns"
+        );
+
+        // Recreating replaces the bundle.
+        create_mac_app_shortcut(&bundle, None, Path::new("/bin/true"), &["two"]).unwrap();
+        let script = std::fs::read_to_string(&launcher).unwrap();
+        assert!(script.contains("'two'"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
