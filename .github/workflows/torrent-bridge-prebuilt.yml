@@ -49,7 +49,13 @@ jobs:
 
     strategy:
       matrix:
-        os: [blacksmith-4vcpu-windows-2025, blacksmith-4vcpu-ubuntu-2404]
+        include:
+          - os: blacksmith-4vcpu-windows-2025
+          - os: blacksmith-4vcpu-ubuntu-2404
+          # The fork's macOS leg (arm64-osx): without it the commit job
+          # replaces prebuilt/ with only the Windows/Linux bundles and
+          # deletes the macOS one.
+          - os: macos-26
       fail-fast: false
 
     runs-on: ${{ matrix.os }}
@@ -66,7 +72,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
           "VCPKG_DEFAULT_BINARY_CACHE=$cacheDir" >> $env:GITHUB_ENV
           $arch = $env:RUNNER_ARCH.ToLowerInvariant()
-          $platform = if ($env:RUNNER_OS -eq "Windows") { "windows-static" } else { "linux" }
+          $platform = if ($env:RUNNER_OS -eq "Windows") { "windows-static" } elseif ($env:RUNNER_OS -eq "macOS") { "osx" } else { "linux" }
           $image = "$env:ImageOS-$env:ImageVersion"
           "prefix=v1-vcpkg-$env:RUNNER_OS-$image-$arch-$arch-$platform" >> $env:GITHUB_OUTPUT
 
