@@ -129,4 +129,9 @@ gpui_ce_wgpu = { git = "https://github.com/hydralauncher/gpui-ce", rev = "8a481f
 # uniforms Hydra's shader patches added (pass_clip, opacity, corner_radii);
 # its README says what changed.
 gpui_ce_apple = { path = "third_party/gpui_ce_apple" }
+# The macOS platform, likewise from crates.io: 0.3.0 invokes the
+# finish-launching callback while holding the platform mutex, which
+# deadlocks the first window creation. third_party/gpui_ce_macos takes the
+# callback before calling it; its README says what changed.
+gpui_ce_macos = { path = "third_party/gpui_ce_macos" }
 rusty-leveldb = { path = "third_party/rusty-leveldb" }
