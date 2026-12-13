@@ -1,0 +1,102 @@
+name: Build (macOS, fork)
+
+# The fork's macOS build for the v5 (Rust/GPUI) line: builds Hydra.app with
+# tools/package/package-macos.sh on an arm64 runner and attaches the zip to
+# a GitHub release when a `v*-macos` tag is pushed. Experimental tags
+# (`v*-macos-experimental*`) become pre-releases, so they never become the
+# repo's "latest" release. There is deliberately no branch trigger: macOS
+# runner minutes are a limited quota, and only tags ship macOS builds.
+#
+# The app is ad-hoc signed, not notarized; users clear the quarantine with
+# `xattr -cr /Applications/Hydra.app`.
+#
+# The v5 updater reads signed manifests from the API (GET /neo/releases),
+# not a release feed file, so publishing a macOS release here does not by
+# itself notify installed apps; that wiring lives server-side.
+
+on:
+  push:
+    tags:
+      - "v*-macos"
+      - "v*-macos-experimental*"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    runs-on: macos-26
+
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-v5
+
+      - name: Package Hydra.app
+        run: tools/package/package-macos.sh
+
+      - name: Checksum the zip
+        run: |
+          cd target/package
+          shasum -a 256 Hydra-*.zip > Hydra-macOS.zip.sha256
+          cat Hydra-macOS.zip.sha256
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hydra-macos-${{ github.ref_name }}
+          path: |
+            target/package/Hydra-*.zip
+            target/package/Hydra-macOS.zip.sha256
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-26
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: hydra-macos-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          flags=()
+          case "$GITHUB_REF_NAME" in
+            *experimental*) flags+=(--prerelease) ;;
+          esac
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" Hydra-*.zip Hydra-macOS.zip.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --title "Hydra ${GITHUB_REF_NAME#v} (macOS)" \
+              --generate-notes \
+              "${flags[@]}" \
+              Hydra-*.zip Hydra-macOS.zip.sha256
+          fi
