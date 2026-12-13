@@ -44,7 +44,11 @@ import {
   type MacWindowsBackend,
 } from "@main/services/mac-windows/mac-windows-runtime";
 import { launchWindowsGameThroughSteam } from "@main/services/steam-shortcuts/steam-shortcuts";
-import { applyCrossoverSettingsForLaunch } from "@main/services/mac-windows/crossover-settings";
+import {
+  applyCrossoverSettingsForLaunch,
+  restoreCrossoverSettingsForGame,
+} from "@main/services/mac-windows/crossover-settings";
+import { launchWithCrossOver } from "@main/services/mac-windows/crossover-launch";
 import { runAchievementMetadataExport } from "@main/services/achievements/metadata-export";
 import {
   parseExecutablePath,
@@ -725,6 +729,59 @@ const launchResolvedGame = async (
         macWindowsBackend: macWindowsBackend ?? null,
         bottlePath: compatibilityContext?.winePrefixPath ?? null,
         isWindowsExecutable: isWindowsExecutable(parsedPath),
+      });
+    }
+
+    // macOS CrossOver games launch through CrossOver's own Wine binary rather
+    // than `open`. That keeps the same bottle/settings, but Hydra gets the
+    // process output and exit code, so a wedged CrossOver no longer fails
+    // silently. Other macOS backends keep the previous default-handler path.
+    if (
+      process.platform === "darwin" &&
+      macWindowsBackend === "crossover" &&
+      compatibilityContext?.winePrefixPath &&
+      isWindowsExecutable(parsedPath)
+    ) {
+      const launched = await launchWithCrossOver({
+        prefixPath: compatibilityContext.winePrefixPath,
+        executablePath: parsedPath,
+        launchOptions,
+        logger,
+        onExit: ({ code, output }) => {
+          // The process watcher restores on a normal close, but a game that
+          // dies before it is ever detected would otherwise leave Hydra's
+          // settings in cxbottle.conf. Restoring here is idempotent.
+          void restoreCrossoverSettingsForGame(gameKey, logger);
+
+          if (code === 0) return;
+
+          const detail =
+            output.slice(-8).join("\n") ||
+            `CrossOver Wine exited with code ${code ?? "unknown"}`;
+
+          logger.error("[CrossOver] Game failed to launch", {
+            gameKey,
+            shop,
+            objectId,
+            code,
+            detail,
+          });
+          sendGameLauncherStatus(
+            gameKey,
+            "compatibility_layer_failed",
+            detail.slice(0, 1_500)
+          );
+          clearCloudSaveLaunchGuard(objectId, shop);
+        },
+      });
+
+      if (launched) return null;
+
+      logger.warn("[CrossOver] Falling back to the default open handler", {
+        gameKey,
+        shop,
+        objectId,
+        bottlePath: compatibilityContext.winePrefixPath,
       });
     }
 

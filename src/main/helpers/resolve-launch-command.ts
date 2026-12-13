@@ -1,4 +1,4 @@
-import { parseLaunchOptions } from "@main/events/helpers/parse-launch-options";
+import { parseLaunchOptions } from "../events/helpers/parse-launch-options.js";
 import path from "node:path";
 
 const commandPlaceholder = "%command%";
