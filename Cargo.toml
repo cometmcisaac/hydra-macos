@@ -124,4 +124,9 @@ gpui_ce_windows = { git = "https://github.com/hydralauncher/gpui-ce", rev = "8a4
 # The Linux renderer, for the mask / transform groups and Chromium's grayscale text
 # (HYDRA-PATCHES.md, "gpui_ce_wgpu 0.3.0").
 gpui_ce_wgpu = { git = "https://github.com/hydralauncher/gpui-ce", rev = "8a481f31b9d5e019096ada3bf0c41eb85fff42c8" }
+# The macOS renderer, from crates.io: hydralauncher/gpui-ce carries no apple
+# crate at that rev. third_party/gpui_ce_apple is the 0.3.0 release with the
+# uniforms Hydra's shader patches added (pass_clip, opacity, corner_radii);
+# its README says what changed.
+gpui_ce_apple = { path = "third_party/gpui_ce_apple" }
 rusty-leveldb = { path = "third_party/rusty-leveldb" }

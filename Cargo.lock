@@ -2896,8 +2896,6 @@ dependencies = [
 [[package]]
 name = "gpui_ce_apple"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa083d7db19daf89b46955f73b86712790f5b29658e83636344f12ec218031e2"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3789,6 +3787,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-crossover"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "hydra-db"
 version = "0.1.0"
 dependencies = [
@@ -3915,6 +3921,7 @@ dependencies = [
  "hydra-capture",
  "hydra-cloud-save",
  "hydra-core",
+ "hydra-crossover",
  "hydra-db",
  "hydra-downloads",
  "hydra-emulators",
@@ -3946,6 +3953,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha1",
  "smallvec",
  "sys-locale",
  "sysinfo 0.40.5",
@@ -3986,6 +3994,7 @@ dependencies = [
  "base64",
  "hydra-capture",
  "hydra-core",
+ "hydra-crossover",
  "hydra-db",
  "hydra-overlay-host",
  "libc",
