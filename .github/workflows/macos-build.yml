@@ -48,6 +48,11 @@ jobs:
         with:
           key: macos-v5
 
+      # dav1d (the image crate's AVIF decoder) and FFmpeg 7/8 (hydra-media)
+      # link system libraries through pkg-config; a bare runner has neither.
+      - name: Install native dependencies
+        run: brew install dav1d ffmpeg pkg-config
+
       - name: Package Hydra.app
         run: tools/package/package-macos.sh
 
