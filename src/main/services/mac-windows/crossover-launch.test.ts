@@ -88,15 +88,18 @@ describe("CrossOver bottle name resolution", () => {
     );
   });
 
-  it("falls back to the bottle folder name when it is not registered", async () => {
+  it("returns null when the bottle is not registered in a searchable root", async () => {
     const external = path.join(sandbox, "unregistered", "My Bottle");
     fs.mkdirSync(external, { recursive: true });
 
+    // No entry in the roots `wine --bottle` searches: returning the folder
+    // name would make CrossOver reject the launch, so the caller falls back
+    // to WINEPREFIX instead.
     assert.equal(
       await resolveCrossOverBottleName(external, [
         path.join(sandbox, "empty-bottles"),
       ]),
-      "My Bottle"
+      null
     );
   });
 });

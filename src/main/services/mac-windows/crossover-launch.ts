@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 
 import { resolveLaunchCommand } from "../../helpers/resolve-launch-command.js";
-import { getDefaultCrossOverBottleRoots } from "./crossover-bottles.js";
 
 /**
  * Launches CrossOver games through CrossOver's own `wine` binary instead of
@@ -106,14 +105,27 @@ export const findCrossOverWineBinary = async (
 };
 
 /**
+ * Where CrossOver's `wine --bottle <name>` looks a bottle up. This is *not*
+ * every root Hydra discovers bottles in: the Preview GUI keeps bottles under
+ * `~/CXPBottles`, but the wine binary only searches the Application Support
+ * directories (bottles elsewhere reach it through symlinks registered there).
+ * Passing a name it cannot resolve fails the launch outright.
+ */
+const getCrossOverWineSearchRoots = (homeDir = os.homedir()) => [
+  path.join(homeDir, "Library", "Application Support", "CrossOver", "Bottles"),
+  "/Library/Application Support/CrossOver/Bottles",
+];
+
+/**
  * CrossOver's `--bottle` takes the registered bottle name, not its path. The
- * bottles Hydra resolves live outside the bottle roots and are registered as
- * symlinks, so look the name up by canonical path and fall back to the folder
- * name (which is what CrossOver uses for bottles stored inside a root).
+ * bottles Hydra resolves live outside the searchable roots and are registered
+ * as symlinks, so look the name up by canonical path. Returns null when the
+ * bottle has no entry CrossOver can find by name — the caller then falls back
+ * to `WINEPREFIX` instead of passing a name the wine binary would reject.
  */
 export const resolveCrossOverBottleName = async (
   prefixPath: string,
-  bottleRoots: string[] = getDefaultCrossOverBottleRoots()
+  bottleRoots: string[] = getCrossOverWineSearchRoots()
 ): Promise<string | null> => {
   const canonicalPrefix = await fs.promises
     .realpath(prefixPath)
@@ -135,8 +147,7 @@ export const resolveCrossOverBottleName = async (
     }
   }
 
-  const fallback = path.basename(path.resolve(prefixPath));
-  return fallback || null;
+  return null;
 };
 
 export interface CrossOverLaunchCommand {
