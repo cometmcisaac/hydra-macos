@@ -439,7 +439,35 @@ pub fn merge(input: &MergeInput) -> Result<MergeResult> {
         }
     }
 
-    let incomplete_coverage = input.coverage.iter().any(is_incomplete);
+    // Coverage only holds the merge back for entries being merged: a
+    // partial verdict for an identity in neither the local nor the remote
+    // snapshot (e.g. stale backup copies under an old Wine user profile)
+    // says nothing about these files' sync state.
+    let tracked: HashSet<(&str, &str, &str)> = input
+        .local_files
+        .iter()
+        .chain(input.remote_files.iter())
+        .map(|f| {
+            (
+                f.variant_id.as_str(),
+                f.raw_path.as_str(),
+                f.relative_path.as_str(),
+            )
+        })
+        .collect();
+    let incomplete_coverage = input.coverage.iter().any(|item| {
+        is_incomplete(item)
+            && match (
+                item.variant_id.as_deref().filter(|v| !v.is_empty()),
+                item.raw_path.as_deref().filter(|v| !v.is_empty()),
+                item.relative_path.as_deref().filter(|v| !v.is_empty()),
+            ) {
+                (Some(variant), Some(raw), Some(relative)) => {
+                    tracked.contains(&(variant, raw, relative))
+                }
+                _ => true,
+            }
+    });
     let used: BTreeSet<String> = files.iter().map(|f| f.variant_id.clone()).collect();
     let partial = incomplete_coverage
         || !unresolved.is_empty()
