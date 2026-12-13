@@ -71,6 +71,35 @@ cp "$EXE" "$APP/Contents/MacOS/hydra"
 cp "$DYLIB" "$APP/Contents/MacOS/libhydra_torrent_bridge.dylib"
 cp "$REPO/binaries/7zz" "$APP/Contents/MacOS/7zz"
 chmod +x "$APP/Contents/MacOS/7zz"
+
+# Legendary (Epic Games) for account linking and library sync: the pinned
+# darwin arm64 binary from hydra-epic's manifest, hash-checked against it.
+# Managed Epic installs and launches stay unsupported on macOS (upstream
+# gates them to Windows/Linux). HYDRA_MACOS_SKIP_LEGENDARY=1 packages
+# without it, and Epic then reports Legendary missing, as before.
+if [ "${HYDRA_MACOS_SKIP_LEGENDARY:-0}" != "1" ]; then
+  eval "$(python3 -c "import json; a=json.load(open('$REPO/crates/hydra-epic/data/legendary-manifest.json'))['artifacts']['darwin']['arm64']; print(f\"LEGENDARY_URL={a['url']} LEGENDARY_SHA={a['sha256']}\")")"
+  LEGENDARY_DIR="$TARGET/legendary-darwin-arm64"
+  LEGENDARY_BIN="$LEGENDARY_DIR/legendary"
+  mkdir -p "$LEGENDARY_DIR"
+  NEED_DOWNLOAD=0
+  if [ -x "$LEGENDARY_BIN" ]; then
+    [ "$(shasum -a 256 "$LEGENDARY_BIN" | cut -d' ' -f1)" = "$LEGENDARY_SHA" ] || NEED_DOWNLOAD=1
+  else
+    NEED_DOWNLOAD=1
+  fi
+  if [ "$NEED_DOWNLOAD" = "1" ]; then
+    curl -fL --retry 3 -o "$LEGENDARY_BIN.tmp" "$LEGENDARY_URL"
+    mv "$LEGENDARY_BIN.tmp" "$LEGENDARY_BIN"
+  fi
+  ACTUAL_SHA=$(shasum -a 256 "$LEGENDARY_BIN" | cut -d' ' -f1)
+  [ "$ACTUAL_SHA" = "$LEGENDARY_SHA" ] || { echo "legendary sha256 mismatch: $ACTUAL_SHA (want $LEGENDARY_SHA)" >&2; exit 1; }
+  chmod +x "$LEGENDARY_BIN"
+  mkdir -p "$APP/Contents/MacOS/legendary"
+  cp "$LEGENDARY_BIN" "$APP/Contents/MacOS/legendary/legendary"
+  cp "$REPO/resources/legendary/LICENSE" "$APP/Contents/MacOS/legendary/" 2>/dev/null || true
+  cp "$REPO/resources/legendary/NOTICE.md" "$APP/Contents/MacOS/legendary/" 2>/dev/null || true
+fi
 cp "$REPO/packaging/macos/icon.icns" "$APP/Contents/Resources/icon.icns"
 
 cat > "$APP/Contents/Info.plist" <<EOF
