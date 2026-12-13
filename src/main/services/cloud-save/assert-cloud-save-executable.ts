@@ -12,6 +12,7 @@ import { gamesSublevel, levelKeys } from "@main/level";
 
 import { logger } from "../logger";
 import { WindowManager } from "../window-manager";
+import { isExternalStoragePath } from "../external-storage-path";
 import { createCloudSaveExecutableGuard } from "./executable-path-guard";
 import { getCloudSaveGameContext } from "./cloud-save-game-context";
 import { CLOUD_SAVE_EXECUTABLE_MISSING_ERROR } from "./executable-path-guard";
@@ -30,6 +31,19 @@ export const assertCloudSaveExecutableExists = createCloudSaveExecutableGuard({
   onExecutablePathCleared: (game, executablePath) => {
     logger.warn(
       "[Cloud Save] Sync cancelled because executable no longer exists",
+      {
+        shop: game.shop,
+        objectId: game.objectId,
+        executablePath,
+      }
+    );
+    WindowManager.sendToAppWindows("on-library-batch-complete");
+  },
+  preserveExecutablePath: (executablePath) =>
+    isExternalStoragePath(executablePath),
+  onExecutablePathPreserved: (game, executablePath) => {
+    logger.warn(
+      "[Cloud Save] Sync cancelled because an external executable is unavailable; keeping the executable path",
       {
         shop: game.shop,
         objectId: game.objectId,

@@ -15,6 +15,11 @@ interface CloudSaveExecutableGuardDependencies {
     game: Game,
     executablePath: string
   ) => Promise<void> | void;
+  preserveExecutablePath?: (executablePath: string) => boolean;
+  onExecutablePathPreserved?: (
+    game: Game,
+    executablePath: string
+  ) => Promise<void> | void;
 }
 
 export const createCloudSaveExecutableGuard = ({
@@ -22,6 +27,8 @@ export const createCloudSaveExecutableGuard = ({
   saveGame,
   pathExists,
   onExecutablePathCleared,
+  preserveExecutablePath,
+  onExecutablePathPreserved,
 }: CloudSaveExecutableGuardDependencies) => {
   const assertGameExecutableExists = async (
     game: Game | undefined,
@@ -37,6 +44,11 @@ export const createCloudSaveExecutableGuard = ({
     const currentGame = await getGame(objectId, shop);
     if (currentGame?.executablePath !== executablePath) {
       return assertGameExecutableExists(currentGame, objectId, shop);
+    }
+
+    if (preserveExecutablePath?.(executablePath)) {
+      await onExecutablePathPreserved?.(currentGame, executablePath);
+      throw new Error(CLOUD_SAVE_EXECUTABLE_MISSING_ERROR);
     }
 
     const clearedGame: Game = {

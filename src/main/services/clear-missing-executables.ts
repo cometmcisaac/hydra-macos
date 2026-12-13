@@ -5,6 +5,7 @@ import { getSteamLibraryFolders } from "./steam";
 import { updateGameRecord } from "./game-record-updater";
 import { logger } from "./logger";
 import { isExecutableMissingFromAvailableStorage } from "./executable-availability-core";
+import { isExternalStoragePath } from "./external-storage-path";
 import {
   isPathInsideSteamInstallDirectory,
   isStaleSteamLibraryExecutable,
@@ -43,6 +44,7 @@ export const clearMissingExecutables = async (
 
   for (const game of candidates) {
     const executablePath = game.executablePath!;
+    if (isExternalStoragePath(executablePath)) continue;
     if (!(await isExecutableGone(executablePath, libraryFolders))) continue;
 
     let didClear = false;

@@ -4,6 +4,7 @@ import { gamesSublevel, levelKeys } from "@main/level";
 import type { Game } from "@types";
 import { runAutomaticCloudSaveSync } from "../cloud-save";
 import { clearMissingExecutables } from "../clear-missing-executables";
+import { isExternalStoragePath } from "../external-storage-path";
 import { trackAchievementBatchGame } from "../achievements/achievement-batch-games";
 import { updateGameRecord } from "../game-record-updater";
 import { GameExecutables } from "../game-executables";
@@ -159,6 +160,7 @@ const clearStaleSteamExecutable = async (steamAppId: string) => {
     game?.isDeleted === true ||
     game?.hasActiveSteamImport !== true ||
     !executablePath ||
+    isExternalStoragePath(executablePath) ||
     !(await isStaleSteamLibraryExecutable(
       executablePath,
       await getSteamLibraryFolders().catch(() => [])

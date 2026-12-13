@@ -9,6 +9,7 @@ import type { Game, LibraryGame, ShopAssets } from "@types";
 import { getContextualEpicGame } from "../../services/epic/import-visibility.js";
 import { belongsToLibraryCollection } from "../../services/library-sync/game-visibility.js";
 import { EpicLibraryArtworkQueue } from "../../services/epic-library-artwork-queue.js";
+import { isExternalStoragePath } from "../../services/external-storage-path.js";
 
 const handlerCode = ts.transpileModule(
   fs.readFileSync(new URL("./get-library.ts", import.meta.url), "utf8"),
@@ -132,6 +133,7 @@ function fixture(
         },
       },
     },
+    "@main/services/external-storage-path": { isExternalStoragePath },
     "@main/services/achievements/achievement-memory-store": {
       resolveAchievementCount: (
         _shop: string,

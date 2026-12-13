@@ -137,6 +137,36 @@ describe("cloud save executable path guard", () => {
     assert.equal(currentGame.executablePath, null);
   });
 
+  it("keeps an unavailable executable path on external storage", async () => {
+    const configuredGame = game({
+      executablePath:
+        "/Volumes/Comet's SSD/Windows/External Drive/drive_c/Games/Game.exe",
+    });
+    const savedGames: Game[] = [];
+    const preservedPaths: string[] = [];
+    const guard = createCloudSaveExecutableGuard({
+      getGame: async () => configuredGame,
+      saveGame: async (nextGame) => {
+        savedGames.push(nextGame);
+      },
+      pathExists: async () => false,
+      onExecutablePathCleared: () => {
+        assert.fail("external executable paths must not be cleared");
+      },
+      preserveExecutablePath: () => true,
+      onExecutablePathPreserved: (_game, executablePath) => {
+        preservedPaths.push(executablePath);
+      },
+    });
+
+    await assert.rejects(
+      guard("10", "steam"),
+      new Error(CLOUD_SAVE_EXECUTABLE_MISSING_ERROR)
+    );
+    assert.deepEqual(savedGames, []);
+    assert.deepEqual(preservedPaths, [configuredGame.executablePath]);
+  });
+
   it("recognizes only the dedicated cancellation error", () => {
     assert.equal(
       isCloudSaveExecutableMissingError(

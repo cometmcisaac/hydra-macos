@@ -1,6 +1,7 @@
 import { getContextualEpicGame } from "@main/services/epic/import-visibility";
 import { epicLibraryArtworkQueue } from "@main/services/epic-library-artwork";
 import { updateGameRecord } from "@main/services/game-record-updater";
+import { isExternalStoragePath } from "@main/services/external-storage-path";
 import { logger } from "@main/services/logger";
 import path from "node:path";
 import fs from "node:fs";
@@ -147,7 +148,11 @@ const getLibrary = async (
 
       // Verify installed folder still exists, clear if deleted externally
       let installedSizeInBytes = game.installedSizeInBytes;
-      if (installedSizeInBytes && game.executablePath) {
+      if (
+        installedSizeInBytes &&
+        game.executablePath &&
+        !isExternalStoragePath(game.executablePath)
+      ) {
         const executableDir = path.dirname(game.executablePath);
 
         if (!fs.existsSync(executableDir)) {
