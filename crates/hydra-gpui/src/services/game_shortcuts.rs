@@ -2,8 +2,9 @@
 //! `hydralauncher://run?shop=…&objectId=…` with this executable, with the
 //! game's icon converted to `.ico` under `<userData>/Assets`. Windows gets a
 //! `.lnk` (WScript.Shell) and falls back to an `.url` internet shortcut;
-//! Linux gets a `.desktop` launcher; macOS gets a real `.app` bundle whose
-//! launcher script re-opens Hydra with the deep link.
+//! Linux gets a `.desktop` launcher; macOS gets a real `.app` bundle in
+//! `/Applications` (else `~/Applications`) whose launcher script re-opens
+//! Hydra with the deep link.
 //!
 //! Also the shortcuts made when a download's executable is found: the
 //! desktop and (Windows) Start Menu shortcuts, unless "create shortcuts" is
@@ -62,6 +63,12 @@ fn output_dir(location: Location) -> Option<PathBuf> {
             Location::StartMenu => root.join("Start Menu").join("Programs"),
         });
     }
+    #[cfg(target_os = "macos")]
+    if location == Location::Desktop {
+        // a `.app` belongs with the other applications (Launchpad and
+        // Spotlight), not on the Desktop folder
+        return Some(resolve_mac_application_directory());
+    }
     if cfg!(windows) && location == Location::StartMenu {
         return std::env::var_os("APPDATA").map(|a| {
             PathBuf::from(a)
@@ -72,6 +79,28 @@ fn output_dir(location: Location) -> Option<PathBuf> {
         });
     }
     dirs::desktop_dir()
+}
+
+/// `/Applications` when this user can write into it, else `~/Applications`:
+/// shortcuts show up for every user, in Launchpad and in Spotlight.
+#[cfg(target_os = "macos")]
+fn resolve_mac_application_directory() -> PathBuf {
+    let home = dirs::home_dir().unwrap_or_default();
+    writable_application_directory([PathBuf::from("/Applications"), home.join("Applications")])
+}
+
+#[cfg(target_os = "macos")]
+fn writable_application_directory(candidates: impl IntoIterator<Item = PathBuf>) -> PathBuf {
+    let mut fallback = PathBuf::from("/Applications");
+    for candidate in candidates {
+        fallback = candidate.clone();
+        let probe = candidate.join(".hydra-shortcut-write-check");
+        if std::fs::create_dir_all(&probe).is_ok() {
+            let _ = std::fs::remove_dir(&probe);
+            return candidate;
+        }
+    }
+    fallback
 }
 
 /// One shortcut for a library game, on a worker thread.
@@ -225,7 +254,13 @@ fn write_shortcut(
 fn sanitize_shortcut_app_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':') { ' ' } else { c })
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':') {
+                ' '
+            } else {
+                c
+            }
+        })
         .filter(|c| !c.is_control())
         .collect();
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -249,14 +284,22 @@ fn escape_plist(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-fn mac_info_plist(bundle_name: &str, bundle_id: &str, executable_name: &str, has_icon: bool) -> String {
+fn mac_info_plist(
+    bundle_name: &str,
+    bundle_id: &str,
+    executable_name: &str,
+    has_icon: bool,
+) -> String {
     let mut plist = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n<dict>\n",
     );
     let mut entry = |plist: &mut String, key: &str, value: &str| {
-        plist.push_str(&format!("  <key>{key}</key>\n  <string>{}</string>\n", escape_plist(value)));
+        plist.push_str(&format!(
+            "  <key>{key}</key>\n  <string>{}</string>\n",
+            escape_plist(value)
+        ));
     };
     entry(&mut plist, "CFBundleDevelopmentRegion", "en");
     entry(&mut plist, "CFBundleExecutable", executable_name);
@@ -753,16 +796,16 @@ mod tests {
     #[test]
     fn bundle_identifier_is_stable() {
         assert_eq!(mac_bundle_identifier("Game"), mac_bundle_identifier("Game"));
-        assert_ne!(mac_bundle_identifier("Game"), mac_bundle_identifier("Other"));
+        assert_ne!(
+            mac_bundle_identifier("Game"),
+            mac_bundle_identifier("Other")
+        );
         assert!(mac_bundle_identifier("Game").starts_with("gg.hydralauncher.shortcut."));
     }
 
     #[test]
     fn creates_an_app_bundle() {
-        let root = std::env::temp_dir().join(format!(
-            "hydra-shortcut-test-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("hydra-shortcut-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let bundle = root.join("Hollow Knight.app");
         let icon = root.join("icon.icns");
@@ -799,6 +842,34 @@ mod tests {
         create_mac_app_shortcut(&bundle, None, Path::new("/bin/true"), &["two"]).unwrap();
         let script = std::fs::read_to_string(&launcher).unwrap();
         assert!(script.contains("'two'"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_application_directory_prefers_the_writable_candidate() {
+        let root =
+            std::env::temp_dir().join(format!("hydra-shortcut-dir-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("a-file");
+        std::fs::write(&file, "x").unwrap();
+        let dir = root.join("Applications");
+
+        // a file can't hold the probe directory, so the writable one wins
+        assert_eq!(
+            writable_application_directory([file.clone(), dir.clone()]),
+            dir
+        );
+        assert!(!dir.join(".hydra-shortcut-write-check").exists());
+
+        // and with both writable, the first candidate wins
+        let other = root.join("Other Applications");
+        assert_eq!(
+            writable_application_directory([other.clone(), dir.clone()]),
+            other
+        );
+
         let _ = std::fs::remove_dir_all(root);
     }
 }

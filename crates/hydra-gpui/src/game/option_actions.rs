@@ -622,7 +622,13 @@ impl GamePage {
                         .flex_nowrap()
                         .gap(px(8.))
                         .when(has_target, |d| {
-                            let label = tr("game_details.create_shortcut");
+                            let label = tr(if cfg!(windows) {
+                                "game_details.create_shortcut"
+                            } else if cfg!(target_os = "macos") {
+                                "game_details.create_application_shortcut"
+                            } else {
+                                "game_details.create_shortcut"
+                            });
                             d.child(super::options::row_button(
                                 button("options-shortcut-desktop", ButtonTheme::Outline)
                                     .label_truncated(label.clone())
