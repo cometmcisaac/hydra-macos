@@ -175,8 +175,9 @@ fn categories(shop: &str, object_id: &str) -> Vec<(&'static str, &'static str, S
             ));
         }
     }
-    // the Wine prefix configuration (Linux)
-    if super::compat::available() {
+    // the Wine prefix configuration (Linux), the CrossOver bottle and
+    // settings (macOS)
+    if super::compat::available() || super::compat::crossover_available() {
         list.push((
             "compatibility",
             "wrench",

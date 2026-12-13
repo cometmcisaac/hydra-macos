@@ -49,6 +49,8 @@ struct State {
     /// was asked for, and the scope being asked.
     linux: Option<(String, Option<GameCompatibility>)>,
     linux_pending: Option<String>,
+    /// The CPU's marketing name (macOS): gates the CrossOver DXR control.
+    cpu_model: String,
 }
 
 thread_local! {
@@ -66,6 +68,12 @@ fn t(key: &str) -> SharedString {
 /// The tab shows on Linux only.
 pub fn available() -> bool {
     cfg!(target_os = "linux") || std::env::var_os("HYDRA_DEV_SHOW_COMPATIBILITY").is_some()
+}
+
+/// The CrossOver variant of the tab on macOS (desktop window): the bottle
+/// and the per-game CrossOver settings.
+pub fn crossover_available() -> bool {
+    cfg!(target_os = "macos")
 }
 
 fn record() -> Map<String, Value> {
@@ -105,9 +113,13 @@ fn opened(shop: &str, object_id: &str) {
             let versions = dirs::home_dir()
                 .map(|home| hydra_launch::umu::installed_proton_versions(&home))
                 .unwrap_or_default();
-            (gamemode, mangohud, winetricks, versions)
+            #[cfg(target_os = "macos")]
+            let cpu_model = hydra_crossover::cpu_model();
+            #[cfg(not(target_os = "macos"))]
+            let cpu_model = String::new();
+            (gamemode, mangohud, winetricks, versions, cpu_model)
         },
-        move |(gamemode, mangohud, winetricks, versions), cx| {
+        move |(gamemode, mangohud, winetricks, versions, cpu_model), cx| {
             if with(|s| s.generation) != generation {
                 return;
             }
@@ -132,6 +144,7 @@ fn opened(shop: &str, object_id: &str) {
                 s.mangohud = mangohud;
                 s.winetricks = winetricks;
                 s.proton = options;
+                s.cpu_model = cpu_model;
             });
             cx.refresh_windows();
         },
@@ -601,6 +614,8 @@ pub(crate) fn panel(
     if with(|s| s.shop != shop || s.object_id != object_id) {
         opened(shop, object_id);
     }
+    #[cfg(target_os = "macos")]
+    return crossover_panel(shop, object_id, prefix_text, cx);
     let game = record();
     let flag = |k: &str| game.get(k).and_then(Value::as_bool) == Some(true);
     let text = |k: &str| {
@@ -808,6 +823,251 @@ pub(crate) fn panel(
                         )
                     }),
                 )),
+        )
+        .into_any_element()
+}
+
+// ---- macOS: the CrossOver bottle and settings
+
+/// Saves the game's CrossOver settings (or clears them when every choice is
+/// "Leave unchanged").
+#[cfg(target_os = "macos")]
+fn set_crossover_settings(settings: hydra_crossover::GameCrossoverSettings, cx: &mut App) {
+    update(
+        |g| {
+            if settings.has_any() {
+                g.insert("crossoverSettings".into(), settings.to_value());
+            } else {
+                g.insert("crossoverSettings".into(), Value::Null);
+            }
+        },
+        cx,
+    );
+}
+
+/// One tri-state CrossOver toggle as three radio rows: Leave unchanged (the
+/// bottle's own value), On, Off. `index` is the first row's radio index; the
+/// group label doubles as the rows' tooltip.
+#[cfg(target_os = "macos")]
+fn crossover_toggle(
+    index: usize,
+    label: SharedString,
+    value: Option<bool>,
+    settings: hydra_crossover::GameCrossoverSettings,
+    apply: fn(&mut hydra_crossover::GameCrossoverSettings, Option<bool>),
+) -> AnyElement {
+    let tip = label.clone();
+    let row = |offset: usize, option: Option<bool>, text: SharedString| {
+        let mut next = settings;
+        apply(&mut next, option);
+        radio_row(
+            index + offset,
+            text,
+            tip.clone(),
+            value == option,
+            move |cx| set_crossover_settings(next, cx),
+        )
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(div().text_color(hex(theme::BODY)).child(label))
+        .children([
+            row(0, None, t("game_details.crossover_setting_unchanged")),
+            row(1, Some(true), t("game_details.crossover_setting_on")),
+            row(2, Some(false), t("game_details.crossover_setting_off")),
+        ])
+        .into_any_element()
+}
+
+/// The tab's panel on macOS: the CrossOver bottle (the game's prefix, else
+/// the bottle its executable resolves to) and the per-game CrossOver
+/// settings, applied to the bottle at launch and restored on exit.
+#[cfg(target_os = "macos")]
+fn crossover_panel(
+    shop: &str,
+    object_id: &str,
+    prefix_text: &SelectableText,
+    cx: &mut App,
+) -> AnyElement {
+    let game = record();
+    let custom = game
+        .get("winePrefixPath")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let resolved = custom.clone().or_else(|| {
+        let record_value = Value::Object(game.clone());
+        crate::services::achievement_export::executable_path(&game, object_id)
+            .filter(|path| path.to_string_lossy().to_lowercase().ends_with(".exe"))
+            .and_then(|executable| {
+                crate::services::cloud_saves::macos_prefix(
+                    shop,
+                    object_id,
+                    &executable.to_string_lossy(),
+                    Some(&record_value),
+                )
+            })
+    });
+    let prefix = resolved.unwrap_or_default();
+    let has_custom_prefix = custom.is_some();
+    let settings = game
+        .get("crossoverSettings")
+        .map(hydra_crossover::GameCrossoverSettings::from_value)
+        .unwrap_or_default();
+    let cpu_model = with(|s| s.cpu_model.clone());
+    let ray_tracing = hydra_crossover::supports_ray_tracing(&cpu_model);
+
+    let field_text = if prefix.is_empty() {
+        (t("game_details.no_directory_selected").into_any_element(), hex(0x757575))
+    } else {
+        prefix_text.set_text(&prefix, cx);
+        (
+            prefix_text
+                .element("compat-prefix-path", Vec::new())
+                .w_full()
+                .whitespace_nowrap()
+                .overflow_x_scroll()
+                .into_any_element(),
+            hex(0xdadbe1),
+        )
+    };
+
+    // the graphics backend rows: Leave unchanged, then CrossOver's order
+    let mut backend_rows = vec![radio_row(
+        200,
+        t("game_details.crossover_setting_unchanged"),
+        t("game_details.crossover_setting_renderer"),
+        settings.renderer.is_none(),
+        {
+            let mut next = settings;
+            next.renderer = None;
+            move |cx| set_crossover_settings(next, cx)
+        },
+    )];
+    for (offset, backend) in hydra_crossover::GraphicsBackend::ALL.iter().enumerate() {
+        let name = match backend {
+            hydra_crossover::GraphicsBackend::Dxmt => "DXMT",
+            hydra_crossover::GraphicsBackend::D3dMetal => "D3DMetal",
+            hydra_crossover::GraphicsBackend::Dxvk => "DXVK",
+            hydra_crossover::GraphicsBackend::Wined3d => "WineD3D",
+        };
+        let mut next = settings;
+        next.renderer = Some(*backend);
+        backend_rows.push(radio_row(
+            201 + offset,
+            SharedString::from(name),
+            t("game_details.crossover_setting_renderer"),
+            settings.renderer == Some(*backend),
+            move |cx| set_crossover_settings(next, cx),
+        ));
+    }
+
+    let mut toggles = vec![
+        crossover_toggle(210, t("game_details.crossover_setting_msync"), settings.msync, settings, |s, v| s.msync = v),
+        crossover_toggle(213, t("game_details.crossover_setting_metalFx"), settings.metal_fx, settings, |s, v| s.metal_fx = v),
+        crossover_toggle(216, t("game_details.crossover_setting_nvExtensions"), settings.nv_extensions, settings, |s, v| s.nv_extensions = v),
+    ];
+    if ray_tracing {
+        toggles.push(crossover_toggle(219, t("game_details.crossover_setting_dxr"), settings.dxr, settings, |s, v| s.dxr = v));
+    }
+    toggles.push(crossover_toggle(222, t("game_details.crossover_setting_mtl4"), settings.mtl4, settings, |s, v| s.mtl4 = v));
+    toggles.push(crossover_toggle(225, t("game_details.crossover_setting_metalHud"), settings.metal_hud, settings, |s, v| s.metal_hud = v));
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(20.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .child(header(
+                    t("game_details.crossover_bottle"),
+                    Some(t("game_details.crossover_bottle_description")),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h(px(40.))
+                                .px(px(8.))
+                                .rounded(px(8.))
+                                .border_1()
+                                .border_color(theme::border())
+                                .bg(hex(theme::DARK_BACKGROUND))
+                                .flex()
+                                .items_center()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .when(prefix.is_empty(), |d| d.text_ellipsis())
+                                .text_size(px(theme::BUTTON_SIZE))
+                                .text_color(field_text.1)
+                                .child(field_text.0),
+                        )
+                        .child(
+                            button("compat-prefix-select", ButtonTheme::Outline)
+                                .glyph("file-directory", 16.)
+                                .label(t("game_details.select_executable"))
+                                .on_click({
+                                    let prefix = prefix.clone();
+                                    move |_, _, _| select_wine_prefix(prefix.clone())
+                                }),
+                        )
+                        .when(has_custom_prefix, |d| {
+                            d.child(
+                                button("compat-prefix-clear", ButtonTheme::Outline)
+                                    .label(t("game_details.clear"))
+                                    .on_click(|_, _, cx| {
+                                        let previous = record()
+                                            .get("winePrefixPath")
+                                            .and_then(Value::as_str)
+                                            .filter(|p| !p.is_empty())
+                                            .map(str::to_string);
+                                        let had_prefix = previous.is_some();
+                                        update(
+                                            |g| {
+                                                g.insert("winePrefixPath".into(), Value::Null);
+                                            },
+                                            cx,
+                                        );
+                                        if had_prefix {
+                                            prefix_changed(previous, None);
+                                        }
+                                    }),
+                            )
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(header(
+                    t("game_details.crossover_settings"),
+                    Some(t("game_details.crossover_settings_description")),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_color(hex(theme::BODY))
+                                .child(t("game_details.crossover_setting_renderer")),
+                        )
+                        .children(backend_rows),
+                )
+                .children(toggles),
         )
         .into_any_element()
 }
