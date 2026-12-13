@@ -653,6 +653,20 @@ pub fn reconcile_remote_target_observations(
         out.source_files.push(source);
         out.coverage
             .push(observation_coverage(remote, "scanned", true, Vec::new()));
+        // Observing the target settles which copy is authoritative, so an
+        // earlier ambiguous-location verdict for this identity (the same
+        // file found under two Wine user profiles, as in a CrossOver
+        // bottle) no longer leaves the coverage incomplete.
+        out.coverage.retain(|coverage| {
+            !(coverage.outcome == "partial"
+                && coverage.variant_id.as_deref() == Some(remote.variant_id.as_str())
+                && coverage.raw_path.as_deref() == Some(remote.raw_path.as_str())
+                && coverage.relative_path.as_deref() == Some(remote.relative_path.as_str())
+                && coverage
+                    .warning_codes
+                    .iter()
+                    .all(|code| code == "ambiguous-location"))
+        });
         local_ids.insert(entry_id.clone());
         source_by_path.insert(path_key, entry_id);
     }
