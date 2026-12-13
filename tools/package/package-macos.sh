@@ -10,6 +10,12 @@
 # `xattr -cr /Applications/Hydra.app`.
 #
 # Usage: tools/package/package-macos.sh [--out <dir>] [--skip-build] [--debug]
+#
+# HYDRA_MACOS_APP_NAME / HYDRA_MACOS_BUNDLE_ID override the bundle's name and
+# identifier (defaults: Hydra / gg.hydralauncher.hydra, the production
+# identity), e.g. to install a test build beside the shipped app:
+#   HYDRA_MACOS_APP_NAME="Hydra v5" HYDRA_MACOS_BUNDLE_ID=gg.hydralauncher.hydra.v5 \
+#     tools/package/package-macos.sh --out /tmp/hydra-v5-pkg
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -30,6 +36,8 @@ done
 
 VERSION=$(tr -d '[:space:]' < "$REPO/VERSION")
 [ -n "$VERSION" ] || VERSION="0.0.0"
+APP_NAME="${HYDRA_MACOS_APP_NAME:-Hydra}"
+BUNDLE_ID="${HYDRA_MACOS_BUNDLE_ID:-gg.hydralauncher.hydra}"
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
   if [ "$PROFILE" = "release" ]; then
@@ -44,7 +52,7 @@ EXE="$TARGET/$PROFILE/hydra"
 DYLIB="$TARGET/$PROFILE/libhydra_torrent_bridge.dylib"
 [ -f "$DYLIB" ] || { echo "no torrent bridge dylib at $DYLIB" >&2; exit 1; }
 
-APP="$OUT/Hydra.app"
+APP="$OUT/$APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -62,17 +70,17 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Hydra</string>
+  <string>$APP_NAME</string>
   <key>CFBundleExecutable</key>
   <string>hydra</string>
   <key>CFBundleIconFile</key>
   <string>icon</string>
   <key>CFBundleIdentifier</key>
-  <string>gg.hydralauncher.hydra</string>
+  <string>$BUNDLE_ID</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Hydra</string>
+  <string>$APP_NAME</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -83,7 +91,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <array>
     <dict>
       <key>CFBundleURLName</key>
-      <string>gg.hydralauncher.hydra</string>
+      <string>$BUNDLE_ID</string>
       <key>CFBundleURLSchemes</key>
       <array>
         <string>hydralauncher</string>
@@ -100,9 +108,9 @@ EOF
 
 codesign --force --deep --sign - "$APP"
 
-ZIP="$OUT/Hydra-$VERSION-arm64.zip"
+ZIP="$OUT/$APP_NAME-$VERSION-arm64.zip"
 rm -f "$ZIP"
-(cd "$OUT" && ditto -c -k --keepParent "Hydra.app" "$(basename "$ZIP")")
+(cd "$OUT" && ditto -c -k --keepParent "$APP_NAME.app" "$(basename "$ZIP")")
 
 echo "App: $APP"
 echo "Zip: $ZIP"
