@@ -11,6 +11,40 @@ use crate::app;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn wine_prefix(game: &serde_json::Map<String, Value>, object_id: &str) -> Option<PathBuf> {
+    // The game's own prefix first: it is persisted at launch (on macOS the
+    // CrossOver bottle or Steam Play prefix), so it needs no Linux roots.
+    if let Some(prefix) = game
+        .get("winePrefixPath")
+        .and_then(Value::as_str)
+        .filter(|prefix| !prefix.is_empty())
+    {
+        let prefix = PathBuf::from(prefix);
+        if prefix.is_dir() {
+            return Some(prefix);
+        }
+    }
+    // macOS: resolve the bottle the executable runs in, as at launch (the
+    // shop only picks the no-bottle fallthrough, which has no prefix here).
+    #[cfg(target_os = "macos")]
+    if let Some(executable) =
+        super::achievement_export::executable_path(game, object_id).filter(|path| {
+            path.to_string_lossy()
+                .to_lowercase()
+                .ends_with(".exe")
+        })
+    {
+        let runtime = hydra_crossover::resolve_runtime(&hydra_crossover::RuntimeInput {
+            shop: "",
+            object_id,
+            executable: &executable.to_string_lossy(),
+            game_wine_prefix: None,
+            steam_path: None,
+            steam_library_prefix: None,
+        });
+        if let Some(prefix) = runtime.prefix.filter(|prefix| prefix.is_dir()) {
+            return Some(prefix);
+        }
+    }
     let prefs: Option<serde_json::Map<String, Value>> = app::db().get(keys::USER_PREFERENCES);
     hydra_launch::wine::Roots::current().and_then(|roots| {
         hydra_launch::wine::effective_prefix(

@@ -108,12 +108,25 @@ impl Folders {
     }
 
     /// The same folders inside a Wine prefix (`drive_c/users/<user>/…`).
+    /// The user is the one the prefix actually has: Proton's `steamuser`,
+    /// CrossOver's `crossover`, else the given name (or `steamuser`).
     pub fn wine_user(prefix: &Path, user: &str) -> String {
         let users = prefix.join("drive_c").join("users");
-        if !user.is_empty() && users.join(user).is_dir() {
-            user.to_string()
-        } else {
+        let mut candidates: Vec<&str> = Vec::new();
+        if !user.is_empty() {
+            candidates.push(user);
+        }
+        candidates.push(PROTON_USER);
+        candidates.push("crossover");
+        for candidate in &candidates {
+            if users.join(candidate).is_dir() {
+                return (*candidate).to_string();
+            }
+        }
+        if user.is_empty() {
             PROTON_USER.to_string()
+        } else {
+            user.to_string()
         }
     }
 
