@@ -23,7 +23,7 @@ Fork default branch is `macos-native`.
 
 ## Standing rules
 
-1. **Never bump `package.json` version on the fork.** The version must always match the newest upstream release. Upstream cuts releases on _branches_, so `upstream/main` usually trails the latest release — the newest release branch (e.g. `upstream/release/v4.1.6`) is the source of truth for the version.
+1. **Versions normally track upstream.** The version should match the newest upstream release. Upstream cuts releases on _branches_, so `upstream/main` usually trails the latest release — the newest release branch (e.g. `upstream/release/v4.1.6`) is the source of truth for the version. Fork-only releases are the exception: to ship macOS fixes between upstream releases, bump `package.json` to an intermediate patch such as `4.4.35` and tag `v4.4.35-macos`. Expect a one-line `package.json` conflict on the next upstream release merge; keep the higher fork version (or bump to a new intermediate patch) so the updater still sees a newer release.
 2. **Experimental builds use tags only**: `vX.Y.Z-macos-experimental`, `-experimental-2`, `-experimental-3`, … Never touch the version to make an experimental build.
 3. Tags ending `-macos-experimental*` become GitHub **pre-releases**, so `/releases/latest` keeps resolving to the stable `vX.Y.Z-macos` and the in-app updater feed is unaffected. Preserve that property when editing the workflow.
 4. Commit style: subject-only, `macOS:` prefix, no body (matches upstream). `commitlint` + husky enforce this.

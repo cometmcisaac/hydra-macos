@@ -188,11 +188,7 @@ Two things make this work:
    it next to the zips, rewriting its `path`/`url` to the architecture-specific
    zip name so the channel file matches the attached asset.
 
-**Versions track upstream.** The fork never bumps `package.json`; it merges the
-upstream version, and releases reuse that number. A banner therefore appears
-only when a version **newer** than the installed one is published (for example,
-upstream cuts `4.1.7` and you publish `v4.1.7-macos`). Re-releasing the same
-version does not notify, which is intended.
+**Versions normally track upstream; fork releases may use an intermediate patch.** Upstream syncs reuse the upstream version, and a banner only appears when a version **newer** than the installed one is published. When shipping fork-only fixes between upstream releases, bump `package.json` to an intermediate patch such as `4.4.35` and publish `v4.4.35-macos`. Expect a one-line `package.json` conflict when merging the next upstream release; keep the higher fork version (or bump to a new intermediate patch) so the updater still sees a newer release.
 
 To verify a release is updatable, the channel file must exist:
 
