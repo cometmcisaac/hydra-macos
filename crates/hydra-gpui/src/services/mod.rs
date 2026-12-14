@@ -62,6 +62,7 @@ pub mod prefs;
 pub mod ps4_pkg;
 pub mod quit;
 pub mod realtime;
+pub mod rendering;
 pub mod save_stats;
 pub mod social;
 pub mod steam_browser;
@@ -81,3 +82,5 @@ pub mod tray;
 #[cfg(windows)]
 pub mod tray_menu;
 pub mod webview_host;
+#[cfg(windows)]
+pub mod webview_runtime;

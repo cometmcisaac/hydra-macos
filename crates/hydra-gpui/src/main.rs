@@ -307,6 +307,8 @@ fn main() {
     let prefs: serde_json::Value = db
         .get(hydra_db::keys::USER_PREFERENCES)
         .unwrap_or(serde_json::Value::Null);
+    // before the application creates the GPU devices
+    services::rendering::apply_at_startup(&prefs);
     let usage_on = services::analytics::starts_on(&db, &prefs);
     services::analytics::init(&user_data, usage_on, &language);
     let shared = Rc::new(data::Shared { db: db.clone() });
@@ -378,6 +380,9 @@ fn main() {
             components::tooltip::install(cx);
             screenshot_ui::install(cx);
             services::downloads::init(cx);
+            // the WebView2 runtime, installed in the background when missing
+            #[cfg(windows)]
+            services::webview_runtime::start();
             services::download_indicator::init(cx);
             services::games::init(cx);
             // the power-save blocker's 20 s sync; the network and sleep watch
