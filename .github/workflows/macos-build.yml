@@ -2,10 +2,11 @@ name: Build (macOS, fork)
 
 # The fork's macOS build for the v5 (Rust/GPUI) line: builds Hydra.app with
 # tools/package/package-macos.sh on an arm64 runner and attaches the zip to
-# a GitHub release when a `v*-macos` tag is pushed. Experimental tags
-# (`v*-macos-experimental*`) become pre-releases, so they never become the
-# repo's "latest" release. There is deliberately no branch trigger: macOS
-# runner minutes are a limited quota, and only tags ship macOS builds.
+# a GitHub release. Experimental releases are built and uploaded from the
+# maintainer's Mac instead (a warm local build is minutes versus the
+# runner's queue + brew + cold compile), so this workflow is dispatch-only:
+# dispatch it at a tag for a clean-room verification build. There is
+# deliberately no push trigger: macOS runner minutes are a limited quota.
 #
 # The app is ad-hoc signed, not notarized; users clear the quarantine with
 # `xattr -cr /Applications/Hydra.app`.
@@ -15,10 +16,6 @@ name: Build (macOS, fork)
 # itself notify installed apps; that wiring lives server-side.
 
 on:
-  push:
-    tags:
-      - "v*-macos"
-      - "v*-macos-experimental*"
   workflow_dispatch:
 
 concurrency:
