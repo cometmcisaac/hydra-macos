@@ -100,6 +100,90 @@ if [ "${HYDRA_MACOS_SKIP_LEGENDARY:-0}" != "1" ]; then
   cp "$REPO/resources/legendary/LICENSE" "$APP/Contents/MacOS/legendary/" 2>/dev/null || true
   cp "$REPO/resources/legendary/NOTICE.md" "$APP/Contents/MacOS/legendary/" 2>/dev/null || true
 fi
+
+# Bundle the Homebrew media libraries the binary links by absolute path
+# (FFmpeg, dav1d): the transitive closure is copied into Contents/MacOS/lib
+# and every install name rewritten to @executable_path/lib/..., so the app
+# runs on Macs without Homebrew. (The closure is computed with otool;
+# system libraries are left alone.)
+python3 - "$APP" <<'PYEOF'
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+app = sys.argv[1]
+main = os.path.join(app, "Contents/MacOS/hydra")
+libdir = os.path.join(app, "Contents/MacOS/lib")
+os.makedirs(libdir, exist_ok=True)
+
+
+def load_commands(path):
+    out = subprocess.run(
+        ["otool", "-l", path], capture_output=True, text=True, check=True
+    ).stdout
+    return out
+
+
+def deps(path):
+    out = subprocess.run(
+        ["otool", "-L", path], capture_output=True, text=True, check=True
+    ).stdout
+    names = []
+    for line in out.splitlines()[1:]:
+        m = re.match(r"\s*(\S+)\s*\(", line)
+        if m:
+            names.append(m.group(1))
+    return names
+
+
+def rpaths(path):
+    return re.findall(r"^\s+path (\S+) \(offset", load_commands(path), re.M)
+
+
+seen = {}  # basename -> set of install names it was seen under
+queue = [main]
+referencers = [main]
+while queue:
+    cur = queue.pop(0)
+    for dep in deps(cur):
+        if not dep.startswith("/opt/homebrew/"):
+            continue
+        base = os.path.basename(dep)
+        seen.setdefault(base, set()).add(dep)
+        if base not in [os.path.basename(p) for p in referencers]:
+            dest = os.path.join(libdir, base)
+            shutil.copyfile(dep, dest)
+            os.chmod(dest, 0o755)
+            subprocess.run(
+                ["install_name_tool", "-id", f"@executable_path/lib/{base}", dest],
+                check=True,
+            )
+            queue.append(dest)
+            referencers.append(dest)
+
+for ref in referencers:
+    for base, olds in seen.items():
+        for old in olds:
+            subprocess.run(
+                ["install_name_tool", "-change", old, f"@executable_path/lib/{base}", ref],
+                check=False,
+            )
+    for old in rpaths(ref):
+        if old.startswith("/opt/homebrew/"):
+            subprocess.run(
+                ["install_name_tool", "-rpath", old, "@executable_path/lib", ref],
+                check=False,
+            )
+    if ref != main:
+        subprocess.run(
+            ["install_name_tool", "-add_rpath", "@executable_path/lib", ref],
+            check=False,
+        )
+
+print(f"bundled {len(seen)} Homebrew libraries: {sorted(seen)}")
+PYEOF
 cp "$REPO/packaging/macos/icon.icns" "$APP/Contents/Resources/icon.icns"
 
 cat > "$APP/Contents/Info.plist" <<EOF
