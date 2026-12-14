@@ -92,6 +92,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd dist
+          # gh can't infer the repository outside a checkout
+          export GH_REPO="$GITHUB_REPOSITORY"
           flags=()
           case "$GITHUB_REF_NAME" in
             *experimental*) flags+=(--prerelease) ;;
